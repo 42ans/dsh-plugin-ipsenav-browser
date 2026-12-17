@@ -2,6 +2,9 @@
 
 本仓库只发布 `dsh-plugin-ipsenav-browser`。浏览器引擎 `ipsenav-browser-core` 在另一个仓库 [42ans/Ipsenav-browser](https://github.com/42ans/Ipsenav-browser) 发布；插件通过 npm 依赖取得它。
 
+拆仓的本地提交、验证与尚未完成的发布步骤见核心仓库的
+[15-repository-split.md](https://github.com/42ans/Ipsenav-browser/blob/main/docs/15-repository-split.md)。
+
 ## 发布顺序
 
 1. **需要新 core 时**：先在 [核心仓库](https://github.com/42ans/Ipsenav-browser) 升版本、发布 `ipsenav-browser-core`。没有发布新 core 就不要先把插件依赖改成那个版本。

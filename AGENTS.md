@@ -4,6 +4,9 @@
 
 浏览器引擎在另一个仓库 [42ans/Ipsenav-browser](https://github.com/42ans/Ipsenav-browser)，npm 包名是 `ipsenav-browser-core`。插件不包含 CDP、输入、截图或 profile 实现，只通过 core 的 `node src/cli.js serve`（stdio JSON-RPC）驱动它。
 
+本次拆仓的提交、验证与周末待办记在核心仓库的
+[15-repository-split.md](https://github.com/42ans/Ipsenav-browser/blob/main/docs/15-repository-split.md)；压缩上下文后先读它。
+
 ## 边界
 
 - 插件运行时只按这个顺序找 core：设置页的 `repo` → `IPSENAV_DSH_REPO` → 随插件安装的 `ipsenav-browser-core`。不要再加“同仓库的 core”回退，两个包已经分开。
