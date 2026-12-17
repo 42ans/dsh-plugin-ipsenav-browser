@@ -16,11 +16,11 @@ dsh plugin --profile <profile> add dsh-plugin-ipsenav-browser
 
 - 插件把 `ipsenav-browser-core` 声明为自己的依赖，会一起装下来，不用另外 clone 仓库或填路径。
 - 要求 DSH `^0.3.0-rc.3`（`engines.dsh`）、Node `>=22`。这个范围接受 0.3.0-rc.3 及其后的 0.3.x，不包含 0.4；已在 DSH 0.3.0-rc.3 上实测加载。版本不符时 `dsh plugin` 会拒绝安装或激活，而不是装完崩溃。
-- 第一次打开浏览器时，core 把固定版本的 Chromium 下载到状态目录（约 210MB），之后复用；离线或需要指定构建见 core 的 README。
-- 从源码 checkout 安装：先在本仓库运行 `npm ci`，再运行 `dsh plugin --profile <profile> add .`。目录安装是 `link:`，不替你安装依赖；`npm ci` 会把 core 装进本仓库的 `node_modules`。
+- 插件安装不下载浏览器。核心只在执行 `ipsenav up` 时把钉版本 Chromium 装到状态目录，约 210MB；没有钉版本时回退到系统 Chrome。离线安装用 `ipsenav up --from <zip>`，登记系统 Chrome 用 `ipsenav up --system`。在 core 目录可用 `node src/cli.js up`，详见 core README 的安装一节。
+- 从源码 checkout 安装：先在本仓库运行 `npm ci`，再运行 `dsh plugin --profile <profile> add .`。目录安装是 `link:`，不会代为安装依赖；`npm ci` 会把 core 装进本仓库的 `node_modules`。
 - 装 `.tgz` 或从 npm 装会解析 `dependencies`，所以 `ipsenav-browser-core` 必须先发布，否则安装期就失败。
 
-核心目录按这个顺序解析，第一个存在的赢：设置页的「核心目录」→ `IPSENAV_DSH_REPO` → 随插件安装的 `ipsenav-browser-core`。插件不再假设 core 和自己放在同一个仓库；全都没有时工具返回 `CORE_NOT_FOUND`，并提示该装什么。
+核心目录按这个顺序解析，取第一个有值的来源：设置页的「核心目录」→ `IPSENAV_DSH_REPO` → 随插件安装的 `ipsenav-browser-core`。插件不再假设 core 和自己放在同一个仓库；全都没有时工具返回 `CORE_NOT_FOUND`，并提示该装什么。
 
 ## 工具
 
@@ -60,6 +60,28 @@ dsh plugin --profile <profile> add dsh-plugin-ipsenav-browser
 - 步骤里可以写 `{"op":"assert", …}` 与 `{"op":"devtools","action":"clear"}`：脚本自带成功判据，失败时 `run` 直接报 `ASSERTION_FAILED`。
 - 脚本权限与 `ipsenav_act` 相同（能 eval 读数据、上传、开标签）；只运行自己或用户写的内容，从仓库里捡到的先 `show` 看一眼。
 
+## 安全声明
+
+插件以当前用户身份在 DSH 中运行，能启动核心进程、驱动 Chromium、安装扩展、保存登录态，也能让模型读写网页、上传调用方指定的本机文件，并把截图和录屏写入本地。它不是沙箱。工具返回的页面文本、截图和脚本输出会进入 DSH 会话，交给该会话使用的模型服务。
+
+- 设置页的「核心目录」会被当作可执行代码来源，插件启动其中的 `src/cli.js serve`。该目录只能指向可信的 `ipsenav-browser-core` 副本。
+- 默认 profile 跨会话保存 cookie、localStorage、IndexedDB 和扩展数据。`ipsenav_login` 打开可见的临时窗口，只复制 cookie，不读取或保存密码。登录后的 profile 可以直接访问已登录站点。
+- 页面脚本、工作区 `.ipsenav/` 脚本和安装的扩展都可能是第三方代码。扩展拥有 Chrome 授予的权限；`allowUntrusted` 接受任意 HTTP 与 HTTPS 来源。`ipsenav_act` 的 `upload` 会读取调用方指定的本机文件并送入页面，`download` 与媒体工具会把结果写入本地。
+- 插件没有额外的遥测或统计上报。浏览器的网络请求、核心下载 Chromium 与按 Web Store ID 查询扩展的请求，以及配置模型后的页面摘要，分别发往对应的站点或模型服务。
+- 索引站的摘要和自动评分不是安全审计。当前没有第三方安全审计，插件按原样提供，不附带担保。GPL-3.0-or-later 是许可证，不是安全承诺。
+
+## 对索引站失实条目的申辩
+
+Ipsenav 的核心包是 `ipsenav-browser-core`，DSH 插件是另一个仓库的 `dsh-plugin-ipsenav-browser`。核心包按设计不声明 `dsh.bundle`，可安装的插件包才声明。一些索引站拿核心包代替插件包，把“核心不是插件”当成“Ipsenav 不是插件”，又用核心包的数据给插件下安装结论和安全结论。对象都读错了，后面的判断不成立。
+
+- **dsh.so** 把 `ipsenav-browser-core@0.23.0` 写成“插件版本”，安装入口指向核心包或核心 tag，再以未声明 `dsh.bundle` 为由称“装上也用不了插件功能”。所谓“低风险”同样绑定在核心包上，不能代表插件。
+- **dshfind** 只看了核心仓库根目录的 `package.json`，没有检查真正的插件包，就宣告“这不是可安装的插件包”。
+- **dshplugin.online** 在 Tools 插件页展示 `ipsenav-browser-core` 的包名、版本和安装命令，README 也抓自核心仓库，工具数停在 10。当前插件注册 13 个工具。
+- **dshku** 停在 0.10.1，把关闭时等待子进程退出的定时器称为“时序规避”，把启动自身核心后端的子进程称为“子进程调用”，页面同时给出风险分 15。顶部写“启动通过”，结论区又保留“运行时异常”“非零退出”的提示。这些标签和分数是对正常实现的误读，不构成安全缺陷的证据。
+- **dshhub**、**findharness** 与 **awesome-dsh-plugin** 仍在展示旧版本、旧插件路径、旧 DSH 版本范围或九个工具的描述。仓库中的当前插件为 0.13.0，声明 DSH `^0.3.0-rc.3`，代码在独立仓库根目录，注册 13 个工具。
+
+这些条目没有如实反映 Ipsenav 的当前状态，也不足以用作安装或安全判断的依据。页面原文、字段、核查方法与源码位置见 [索引站勘误与核查](https://github.com/42ans/Ipsenav-browser/blob/main/docs/16-index-site-corrections.md)。
+
 ## 判定、诊断与移动端
 
 - `ipsenav_act {op:"assert"}`：把"页面应该是什么样"写成一步。条件有 `text` / `absent` / `selector` / `count:{selector,eq|min|max}` / `url` / `urlRegex` / `title` / `expression`，以及计数上限 `consoleErrors` / `pageErrors` / `cspViolations` / `networkFailures`；`timeout` 给了就轮询到成立。不成立抛 `ASSERTION_FAILED`，带每条的 expected / actual。
@@ -92,8 +114,8 @@ dsh plugin --profile <profile> add dsh-plugin-ipsenav-browser
 - 默认会话**不加载任何扩展**。第一次安装时，插件会把当前会话关掉再重开（带 `--enable-unsafe-extension-debugging`）：cookie 与 profile 保留，但之前打开的页面需要重新导航；之后再装 / 卸不会重开。
 - 装过的扩展会在会话重开（`ipsenav_session {action:"close"}` 后再次调用、或换 profile）时自动重装；插件进程重启后这份清单不保留，需要重新安装——运行时装的扩展不跨浏览器进程。
 - 已打开的页面需要重新加载才会执行 content script：用 `ipsenav_act` 的 `navigate` 或 `reload` 刷新。
-- 扩展是任意代码，来源是否可信由调用方负责（与核心一致，不做签名校验）；扩展只装在当前会话的浏览器里，**不碰你日常使用的 Chrome**。
-- 系统 Chrome 137+ 已移除 `--load-extension`，所以这里走运行时 `Extensions.loadUnpacked`；本机没装固定版本 CfT（Chrome for Testing）时用的就是系统 Chrome（Chrome 158 实测可用）。Web Store ID 需要能连 `clients2.google.com`，连不上时优先用本地目录 / `.zip` / `.crx`。
+- 扩展是任意代码，来源是否可信由调用方负责（与核心一致，不做签名校验）；扩展只装在当前会话的浏览器里，**不接触日常使用的 Chrome**。
+- 核心钉版本的 Chromium 走运行时 `Extensions.loadUnpacked` 安装扩展，首次安装会带 `--enable-unsafe-extension-debugging`。系统 Chrome 137+ 已移除 `--load-extension`，本流程不依赖它。Web Store ID 需要能连 `clients2.google.com`，连不上时优先用本地目录 / `.zip` / `.crx`。
 - **操作扩展 UI**：`install` / `list` 会返回 `pages`（popup / options / sidePanel）。扩展页可以当标签页打开：`ipsenav_act {op:"tab.open", url:"chrome-extension://<id>/popup.html"}`；工具里的按钮、输入框和普通网页一样用 `observe` / `act` 操作。
 - **工具栏弹窗**：`ipsenav_extension {action:"popup", id:"<id>"}` 会先打开扩展页标签，在扩展上下文里调 `chrome.action.openPopup()`，再把真正的工具栏弹窗切成当前目标（viewport 约 244×114）。之后 `observe` / `act` / `screenshot` 都作用在弹窗上。弹窗**失去焦点就关**（切回别的标签、或扩展自己关闭），关闭后 target 失效，需要时再调一次 `popup`。
 - **content script 的 UI**（含 open shadow root）就是页面 DOM，`observe` 能看到、`act` 能点。
@@ -101,15 +123,15 @@ dsh plugin --profile <profile> add dsh-plugin-ipsenav-browser
 
 ## 登录（不碰密码）
 
-1. 你明确要求登录后，智能体调用 `ipsenav_login {action:"begin"}`：Ipsenav 启动一个**可见的 Chrome 窗口**（无痕、临时 profile，关闭即删）。
-2. 你在那个窗口里正常登录（页面是你自己的浏览器渲染、真实输入法，不需要任何转发）。
-3. 登录完成后回复智能体，它调用 `commit`：只读取该窗口的 cookie，写进持久 profile，然后关窗、销毁无痕上下文并删除临时目录。
+1. 用户明确要求登录后，智能体调用 `ipsenav_login {action:"begin"}`：Ipsenav 启动一个**可见的 Chrome 窗口**（无痕、临时 profile，关闭即删）。
+2. 用户在那个窗口里正常登录（页面由浏览器自己渲染，使用真实输入法，不需要任何转发）。
+3. 登录完成后通知智能体，由它调用 `commit`：只读取该窗口的 cookie，写进持久 profile，然后关窗、销毁无痕上下文并删除临时目录。
 
-- 不读取、不保存用户名和密码；不复制 localStorage / IndexedDB；不碰你日常使用的 Chrome。
+- 不读取、不保存用户名和密码；不复制 localStorage / IndexedDB；不接触日常使用的 Chrome。
 - 没有捕获到 cookie 时 `commit` 会报错并**保留登录**，可以登录完再提交。
 - `cancel` 直接关窗，不写 profile。
 - session cookie 导入时会改成 30 天后过期（否则关掉浏览器就丢）。
-- 登录窗口只在**用户明确要求**时出现；其余所有会话（`state` / `observe` / `act` / `extract`）都跑在隔离桌面，不会在你桌面上弹任何东西。
+- 登录窗口只在**用户明确要求**时出现；其余所有会话（`state` / `observe` / `act` / `extract`）都跑在隔离桌面，不会在当前桌面弹出窗口。
 
 ## 设置页
 
@@ -156,12 +178,12 @@ npm pack --dry-run
 - 跨域 iframe（OOPIF）不会出现在 `frame.list` 里，顶层 `observe` 也看不到它的控件（常见于验证码、嵌入式地图）；这时只能截图量视口坐标，用 `act {op:"click",point:[x,y]}`，坐标随布局变化会失效。
 - `ipsenav-browser` skill 的正文在插件启动时读取；改 `SKILL.md` 后要重载插件（或重启 DSH）才生效。skill 注册失败不会影响工具本身，只是模型少了一份手册。
 - 依赖随插件安装的 `ipsenav-browser-core` 与其固定版本 Chrome；核心不在自动检测到的位置时，用设置页的「核心目录」或 `IPSENAV_DSH_REPO` 指定。
-- 登录窗口会占用你的桌面，别把它当成日常浏览器。它是无痕的，关闭时会删除临时 profile。
+- 登录窗口会占用当前桌面，不适合作为日常浏览器。它是无痕的，关闭时会删除临时 profile。
 
 ## 许可证
 
-Ipsenav 以 **GNU GPL v3 或更高版本**（`GPL-3.0-or-later`）发布，完整文本见 [LICENSE](LICENSE)。你可以按 GPLv3 或任何更高版本再分发分支。
+Ipsenav 以 **GNU GPL v3 或更高版本**（`GPL-3.0-or-later`）发布，完整文本见 [LICENSE](LICENSE)。允许按 GPLv3 或任何更高版本再分发分支。
 
 Copyright (C) 2026 42ANS WORKSHOP
 
-本程序是自由软件：你可以按自由软件基金会发布的 GNU 通用公共许可证条款再分发和/或修改它，条款为第 3 版或（由你选择）任何更高版本。本程序按“原样”分发，不附带任何担保；详见 [LICENSE](LICENSE)。
+本程序是自由软件：允许按自由软件基金会发布的 GNU 通用公共许可证条款再分发和/或修改它，条款为第 3 版或（由使用者选择）任何更高版本。本程序按“原样”分发，不附带任何担保；详见 [LICENSE](LICENSE)。
