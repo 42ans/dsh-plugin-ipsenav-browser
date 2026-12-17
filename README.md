@@ -4,7 +4,7 @@
 
 给 DSH 的智能体一个**真实 Chrome**：分回合观察、操作、抽取页面，并把"已经登录"的状态保存进持久 profile。
 
-整个仓库拆成两个包：仓库根目录是 **`ipsenav-browser-core`**（浏览器引擎与 CLI），本目录是 **`dsh-plugin-ipsenav-browser`**（DSH 适配层）。插件本身不含浏览器实现，用核心的 `node src/cli.js serve`（stdio JSON-RPC）驱动浏览器。
+`dsh-plugin-ipsenav-browser` 是独立的 DSH 插件仓库。插件本身不含浏览器实现，依赖另一个仓库发布的 **`ipsenav-browser-core`**（浏览器引擎与 CLI），用核心的 `node src/cli.js serve`（stdio JSON-RPC）驱动浏览器。核心源码在 [42ans/Ipsenav-browser](https://github.com/42ans/Ipsenav-browser)。
 
 DSH 的插件列表与设置页显示 **Ipsenav 浏览器** / **Ipsenav Browser**，名称来自 `locale/zh.json` 与 `locale/en.json` 的 `meta.title`。`package.json` 必须保留 `./locale/*.json` 导出，否则 DSH 会静默回退为包名。
 
@@ -17,10 +17,10 @@ dsh plugin --profile <profile> add dsh-plugin-ipsenav-browser
 - 插件把 `ipsenav-browser-core` 声明为自己的依赖，会一起装下来，不用另外 clone 仓库或填路径。
 - 要求 DSH `^0.3.0-rc.3`（`engines.dsh`）、Node `>=22`。这个范围接受 0.3.0-rc.3 及其后的 0.3.x，不包含 0.4；已在 DSH 0.3.0-rc.3 上实测加载。版本不符时 `dsh plugin` 会拒绝安装或激活，而不是装完崩溃。
 - 第一次打开浏览器时，core 把固定版本的 Chromium 下载到状态目录（约 210MB），之后复用；离线或需要指定构建见 core 的 README。
-- 从源码 checkout 安装：`dsh plugin --profile <profile> add ./plugins/dsh-plugin-ipsenav-browser`，此时插件按 `<core>/plugins/dsh-plugin-ipsenav-browser/` 的位置向上找到同一个仓库的 core。
-- 目录安装是 `link:`，不装依赖；装 `.tgz` 或从 npm 装会解析 `dependencies`，所以 `ipsenav-browser-core` 必须先发布，否则安装期就失败。
+- 从源码 checkout 安装：先在本仓库运行 `npm ci`，再运行 `dsh plugin --profile <profile> add .`。目录安装是 `link:`，不替你安装依赖；`npm ci` 会把 core 装进本仓库的 `node_modules`。
+- 装 `.tgz` 或从 npm 装会解析 `dependencies`，所以 `ipsenav-browser-core` 必须先发布，否则安装期就失败。
 
-核心目录按这个顺序解析，第一个存在的赢：设置页的「核心目录」→ `IPSENAV_DSH_REPO` → 随插件安装的 `ipsenav-browser-core` → 同仓库的 core。全都没有时工具返回 `CORE_NOT_FOUND`，并提示该装什么。
+核心目录按这个顺序解析，第一个存在的赢：设置页的「核心目录」→ `IPSENAV_DSH_REPO` → 随插件安装的 `ipsenav-browser-core`。插件不再假设 core 和自己放在同一个仓库；全都没有时工具返回 `CORE_NOT_FOUND`，并提示该装什么。
 
 ## 工具
 
@@ -117,7 +117,7 @@ dsh plugin --profile <profile> add dsh-plugin-ipsenav-browser
 
 | 设置 | 说明 |
 |---|---|
-| 核心目录 | `ipsenav-browser-core` 所在目录的绝对路径；留空时自动使用随插件安装的 core，解析不到再读 `IPSENAV_DSH_REPO` |
+| 核心目录 | `ipsenav-browser-core` 所在目录的绝对路径；留空时先读 `IPSENAV_DSH_REPO`，再使用随插件安装的 core |
 | 默认 Profile | 登录态与扩展数据所在的 profile；留空时用 `IPSENAV_DSH_PROFILE` 或 `work` |
 | 截图与录屏目录 | 落盘目录；留空时用 `IPSENAV_DSH_MEDIA_DIR` 或 `<临时目录>\ipsenav-dsh` |
 | 动作超时 | 单次 `ipsenav_act` 的超时，10–600 秒，默认 180 |
@@ -133,7 +133,17 @@ dsh plugin --profile <profile> add dsh-plugin-ipsenav-browser
 | profile | `work` | `IPSENAV_DSH_PROFILE` |
 | 截图 / 录屏目录 | `<临时目录>\ipsenav-dsh` | `IPSENAV_DSH_MEDIA_DIR` |
 
-设置页的值优先于环境变量；设置页留空的项再回落到环境变量与上表默认值。核心目录多一步自动检测：留空时先解析随插件安装的 core（源码 checkout 则用同仓库的 core），解析不到才读环境变量。
+设置页的值优先于环境变量；设置页留空的项再回落到环境变量与上表默认值。核心目录留空时先读 `IPSENAV_DSH_REPO`，再解析随插件安装的 core（源码 checkout 先用 `npm ci` 安装它）。
+
+## 开发与发布
+
+```sh
+npm ci
+npm test
+npm pack --dry-run
+```
+
+`market/` 是本仓库自己的 DSH 插件索引；CI 在每次 push / pull request 时跑测试与打包清单。版本、core 依赖范围与发版顺序见 [docs/release.md](https://github.com/42ans/dsh-plugin-ipsenav-browser/blob/main/docs/release.md)。
 
 ## 已知限制
 

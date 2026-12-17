@@ -8,11 +8,10 @@
   "homepage": "https://www.42ans.com/ipsenav",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/42ans/Ipsenav-browser.git",
-    "directory": "plugins/dsh-plugin-ipsenav-browser"
+    "url": "git+https://github.com/42ans/dsh-plugin-ipsenav-browser.git"
   },
   "bugs": {
-    "url": "https://github.com/42ans/Ipsenav-browser/issues"
+    "url": "https://github.com/42ans/dsh-plugin-ipsenav-browser/issues"
   },
   "keywords": [
     "dsh",
@@ -49,6 +48,9 @@
   "engines": {
     "node": ">=22",
     "dsh": "^0.3.0-rc.3"
+  },
+  "scripts": {
+    "test": "node --test"
   },
   "dsh": {
     "bundle": {

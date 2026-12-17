@@ -53,7 +53,7 @@ export const inject = ['tools']
  * 这样已有的 IPSENAV_DSH_* 配置不会被设置页悄悄覆盖。
  */
 export const Config = z.object({
-  repo: z.string().default('').volatile().description('ipsenav-browser-core 所在目录的绝对路径。留空时自动使用随插件安装的 core，找不到再读 IPSENAV_DSH_REPO。'),
+  repo: z.string().default('').volatile().description('ipsenav-browser-core 所在目录的绝对路径。留空时先读 IPSENAV_DSH_REPO，再使用随插件安装的 core。'),
   profile: z.string().default('work').volatile().description('默认浏览器 Profile 名称。登录态与扩展数据保存在这个 Profile 里。'),
   mediaDir: z.string().default('').volatile().description('截图与录屏的保存目录。留空时使用 IPSENAV_DSH_MEDIA_DIR 或系统临时目录下的 ipsenav-dsh。'),
   actTimeoutSeconds: z.natural().min(10).max(600).default(180).volatile().description('单次 ipsenav_act 的超时时间，单位秒，默认 180。'),
@@ -79,19 +79,8 @@ function installedCore() {
   }
 }
 
-/** 源码 checkout：插件在 <core>/plugins/dsh-plugin-ipsenav-browser/ 下，core 就是仓库根。 */
-function checkoutCore() {
-  const root = fileURLToPath(new URL('../../', import.meta.url))
-  try {
-    const manifest = JSON.parse(readFileSync(path.join(root, 'package.json'), 'utf8'))
-    return manifest?.name === CORE_PACKAGE ? root : null
-  } catch {
-    return null
-  }
-}
-
 /**
- * 设置值 > 环境变量 > 随插件安装的 core > 同仓库的 core。
+ * 设置值 > 环境变量 > 随插件安装的 core。
  * 都找不到时返回空串：调用工具时报 CORE_NOT_FOUND，而不是去猜一个路径。
  */
 function resolveRepo(config) {
@@ -99,7 +88,7 @@ function resolveRepo(config) {
   const explicit = typeof value === 'string' ? value.trim() : ''
   if (explicit) return explicit
   if (process.env.IPSENAV_DSH_REPO) return process.env.IPSENAV_DSH_REPO
-  return installedCore() ?? checkoutCore() ?? ''
+  return installedCore() ?? ''
 }
 
 /** core 找不到时的统一报错：告诉用户缺什么、怎么补。 */
