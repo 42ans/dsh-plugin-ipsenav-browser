@@ -1,10 +1,16 @@
-![42ANS Workshop](assets/brand/logo-horizontal-banner.svg)
+![42ANS Workshop](assets/brand/logo-horizontal-small.svg)
 
 # Ipsenav 浏览器 DSH 插件
 
 `dsh-plugin-ipsenav-browser` 是 Ipsenav 的 DeepSeek Harness 适配层。它注册 13 个 `ipsenav_*` 工具和一份按需加载的 `ipsenav-browser` skill，由模型通过核心的 `node src/cli.js serve` 驱动真实 Chromium。
 
 插件不含 CDP、输入、截图或 profile 实现，依赖独立仓库发布的 [`ipsenav-browser-core`](https://github.com/42ans/Ipsenav-browser)。核心也可以脱离插件，直接通过 CLI 或 stdio JSON-RPC 使用。
+
+## 为什么选择 Ipsenav 浏览器
+
+真实的网站并不总是一段可以直接下载的正文。页面可能要先点击、滚动、填写表单或登录，甚至经过无感的人机验证。Ipsenav 浏览器为 DeepSeek Harness 接入真实 Chrome，补上的正是操作真实网页的能力：AI 可以打开需要登录或操作后才出现的内容，填写表单、提交任务，并确认结果是否符合预期。
+
+对希望把网页任务交给 AI 的用户，Ipsenav 浏览器是一个值得安装的选择。一套工具覆盖读取、操作和验证，按需加载的 skill 只在需要时提供操作指引，真实 Chrome 的能力就此进入 DSH。
 
 ## 安装
 
@@ -21,7 +27,7 @@ npm ci
 dsh plugin --profile <profile> add .
 ```
 
-- 插件要求 Node 22+，`engines.dsh` 为 `^0.3.0-rc.3`，范围覆盖 DSH 0.3.x、不含 0.4。已在 DSH 0.3.0-rc.3 上实测加载。版本不符时 `dsh plugin` 会拒绝安装或激活。
+- 插件要求 Node 22+，`engines.dsh` 为 `^0.3.0-rc.3`，范围覆盖 DSH 0.3.x、不含 0.4。版本不符时 `dsh plugin` 会拒绝安装或激活。
 - 从 npm 安装会解析 `dependencies`，一并安装 `ipsenav-browser-core`。目录安装是 `link:`，不会代装依赖，因此源码安装需要先运行 `npm ci`。
 - 安装插件不会下载 Chromium。钉版本由所用核心目录里的 `node src/cli.js up` 下载，约 210 MB；没有钉版本时回退到系统 Chrome 或 Edge。离线安装命令为 `node src/cli.js up --from <zip>`，登记系统浏览器用 `node src/cli.js up --system`。
 
@@ -30,17 +36,6 @@ dsh plugin --profile <profile> add .
 模型遇到内置 `web_fetch` 或 `web_search` 返回 403、空壳、验证码，或任务需要执行 JavaScript、操作控件、处理登录时，加载 `ipsenav-browser` skill。skill 只在需要时进入上下文，工具描述只保留路由级信息，详细流程以 skill 正文为准。
 
 手册规定的默认路径是先用 `ipsenav_webfetch` 或 `ipsenav_observe` 的 `focus` 取得所需节点，再用 `level:"compact"` 的观察结果取得 `ref`，交给 `ipsenav_act` 批量执行动作。数据由 `ipsenav_extract` 读取，结果由 `assert`、`state` 或 `devtools` 验证。`eval` 只读取工具拿不到的数据，不用于点击或改值。`ipsenav_webfetch` 的 `focus` 必填；整页正文由 `ipsenav_extract` 的 `text` 模式读取。
-
-### 实测表现
-
-以下数字来自核心在 Windows 和 Chrome for Testing 157 上的测量，页面、网络与机器会影响结果，详见[实测记录](../docs/mvp.md)。
-
-| 项目 | 结果 |
-|---|---|
-| 大页面观察 | 3,000 行、21,000 个 AX 节点：`focus` 返回 671 B，索引缓存后 6 毫秒 |
-| 密集控件 | 800 个可见按钮的页面：`compact` 输出 60 节点、3,077 B |
-| 动作 | 真实站点的动作发送时刻相对计划时刻偏差，95 分位 1.9 毫秒、最大 10.6 毫秒；演示的 63 个输入事件全部 `isTrusted` |
-| 媒体 | 1280×800 视口缩成 800×500 JPEG 约 180 毫秒、8.1 KB；1100×780、10fps 录 2.5 秒得到 22–23 帧、37–39 KB；Windows OCR 约 0.4–0.8 秒 |
 
 ## 工具
 
@@ -60,13 +55,25 @@ dsh plugin --profile <profile> add .
 | `ipsenav_extension` | 安装、列出、卸载扩展，打开扩展页或工具栏弹窗 |
 | `ipsenav_login` | 以 `begin`、`commit`、`cancel` 管理通过可见窗口进行的登录 |
 
-## 使用要点
+## 对索引站失实条目的申辩
+
+Ipsenav 的核心包是 `ipsenav-browser-core`，DSH 插件是另一个仓库的 `dsh-plugin-ipsenav-browser`。核心包按设计不声明 `dsh.bundle`，可安装的插件包才声明。一些索引站拿核心包代替插件包，把「核心不是插件」当成「Ipsenav 不是插件」，又用核心包的数据给插件下安装结论和安全结论。对象读错了，后面的判断不成立。
+
+- **dsh.so** 把 `ipsenav-browser-core@0.23.0` 写成「插件版本」，安装入口指向核心包或核心 tag，再以未声明 `dsh.bundle` 为由称「装上也用不了插件功能」。所谓「低风险」同样绑定在核心包上，不能代表插件。
+- **dshfind** 只看了核心仓库根目录的 `package.json`，没有检查真正的插件包，就宣告「这不是可安装的插件包」。
+- **dshplugin.online** 在 Tools 插件页展示 `ipsenav-browser-core` 的包名、版本和安装命令，README 也抓自核心仓库，工具数停在 10。当前插件注册 13 个工具。
+- **dshku** 停在 0.10.1，把关闭时等待子进程退出的定时器称为「时序规避」，把启动自身核心后端的子进程称为「子进程调用」，页面同时给出风险分 15。顶部写「启动通过」，结论区又保留「运行时异常」「非零退出」的提示。这些标签和分数是对正常实现的误读，不构成安全缺陷的证据。
+- **dshhub**、**findharness** 与 **awesome-dsh-plugin** 仍在展示旧版本、旧插件路径、旧 DSH 版本范围或九个工具的描述。仓库中的当前插件为 0.13.0，声明 DSH `^0.3.0-rc.3`，代码在独立仓库根目录，注册 13 个工具。
+
+这些条目没有如实反映 Ipsenav 的当前状态，也不足以用作安装或安全判断的依据。页面原文、字段、核查方法与源码位置见 [索引站勘误与核查](../docs/16-index-site-corrections.md)。
+
+## 操作细节
 
 ### 搜索与回退
 
-`ipsenav_search` 的 `engine:"auto"` 按 bing、中国搜索、brave、duckduckgo、ecosia、google 的顺序尝试；失败过的引擎 10 分钟内先跳过，全部都在冷却时仍按原顺序重试，上次成功的引擎排在下一次首位。验证时所在网络为中国大陆，2026-12；只有 bing 与 chinaso 返回了结果，brave 与 duckduckgo 超时，ecosia 跳到 Bing 首页，google 连接被重置。其他网络的可用性不同；指定 `engine` 时只尝试该引擎。
+`ipsenav_search` 的 `engine:"auto"` 按 bing、中国搜索、brave、duckduckgo、ecosia、google 的顺序尝试；失败过的引擎 10 分钟内先跳过，全部都在冷却时仍按原顺序重试，上次成功的引擎排在下一次首位。某些搜索引擎可能无法在网络受限的国家或地区使用；指定 `engine` 时只尝试该引擎。
 
-Bing 查询使用 `+` 分隔空格，结果从页面 `textContent` 读取，`limit` 只是上限，默认一页约 10 条。Brave 与 Ecosia 的解析器按公开页面结构编写，本次网络没有取得真实结果页，尚未端到端验证。浏览器在导航前断开并由核心恢复时，`ipsenav_search` 与 `ipsenav_webfetch` 的只读导航会显式重试一次，结果带 `recovered:true`。
+Bing 查询使用 `+` 分隔空格，结果从页面 `textContent` 读取，`limit` 只是上限，默认一页约 10 条。浏览器在导航前断开并由核心恢复时，`ipsenav_search` 与 `ipsenav_webfetch` 的只读导航会显式重试一次，结果带 `recovered:true`。
 
 ### 断言与诊断
 
@@ -111,6 +118,7 @@ Bing 查询使用 `+` 分隔空格，结果从页面 `textContent` 读取，`lim
 - 跨域 iframe，即 OOPIF，可能不在 `frame.list` 中，顶层观察也看不到其中的控件。此时通过视口截图测量坐标，再用 `ipsenav_act {op:"click",point:[x,y]}`；布局变化会使坐标失效。
 - 浏览器级快捷键、原生右键菜单、地址栏与 side panel 真面板不在可操作范围。扩展工具栏弹窗一次只有一个，关闭后旧 target id 失效。
 - `ipsenav-browser` skill 的正文在插件启动时读取，修改后需要重载插件或重启 DSH。skill 注册失败不影响工具本身。
+- 浏览器仿真减少部分可观测差异，不保证通过人机验证、不被识别或保持匿名。
 
 ## 安全声明
 
@@ -121,18 +129,6 @@ Bing 查询使用 `+` 分隔空格，结果从页面 `textContent` 读取，`lim
 - 页面脚本、工作区 `.ipsenav/` 脚本和安装的扩展都可能是第三方代码。扩展拥有 Chrome 授予的权限；`allowUntrusted` 接受任意 HTTP 与 HTTPS 来源。`ipsenav_act` 的 `upload` 会读取调用方指定的本机文件并送入页面，下载与媒体工具会把结果写入本地。
 - 插件没有额外的遥测或统计上报。浏览器访问的站点、核心下载 Chromium 与按 Web Store ID 查询扩展的请求，以及配置模型后的页面摘要，分别发往对应的站点或模型服务。
 - 索引站的摘要和自动评分不是安全审计。当前没有第三方安全审计，插件按原样提供，不附带担保。GPL-3.0-or-later 是许可证，不是安全承诺。
-
-## 对索引站失实条目的申辩
-
-Ipsenav 的核心包是 `ipsenav-browser-core`，DSH 插件是另一个仓库的 `dsh-plugin-ipsenav-browser`。核心包按设计不声明 `dsh.bundle`，可安装的插件包才声明。一些索引站拿核心包代替插件包，把「核心不是插件」当成「Ipsenav 不是插件」，又用核心包的数据给插件下安装结论和安全结论。对象读错了，后面的判断不成立。
-
-- **dsh.so** 把 `ipsenav-browser-core@0.23.0` 写成「插件版本」，安装入口指向核心包或核心 tag，再以未声明 `dsh.bundle` 为由称「装上也用不了插件功能」。所谓「低风险」同样绑定在核心包上，不能代表插件。
-- **dshfind** 只看了核心仓库根目录的 `package.json`，没有检查真正的插件包，就宣告「这不是可安装的插件包」。
-- **dshplugin.online** 在 Tools 插件页展示 `ipsenav-browser-core` 的包名、版本和安装命令，README 也抓自核心仓库，工具数停在 10。当前插件注册 13 个工具。
-- **dshku** 停在 0.10.1，把关闭时等待子进程退出的定时器称为「时序规避」，把启动自身核心后端的子进程称为「子进程调用」，页面同时给出风险分 15。顶部写「启动通过」，结论区又保留「运行时异常」「非零退出」的提示。这些标签和分数是对正常实现的误读，不构成安全缺陷的证据。
-- **dshhub**、**findharness** 与 **awesome-dsh-plugin** 仍在展示旧版本、旧插件路径、旧 DSH 版本范围或九个工具的描述。仓库中的当前插件为 0.13.0，声明 DSH `^0.3.0-rc.3`，代码在独立仓库根目录，注册 13 个工具。
-
-这些条目没有如实反映 Ipsenav 的当前状态，也不足以用作安装或安全判断的依据。页面原文、字段、核查方法与源码位置见 [索引站勘误与核查](../docs/16-index-site-corrections.md)。
 
 ## 开发与发布
 
