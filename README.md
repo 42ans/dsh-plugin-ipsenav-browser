@@ -29,7 +29,8 @@ dsh plugin --profile <profile> add .
 
 - 插件要求 Node 22+，`engines.dsh` 为 `^0.3.0-rc.3`，范围覆盖 DSH 0.3.x、不含 0.4。版本不符时 `dsh plugin` 会拒绝安装或激活。
 - 从 npm 安装会解析 `dependencies`，一并安装 `ipsenav-browser-core`。目录安装是 `link:`，不会代装依赖，因此源码安装需要先运行 `npm ci`。
-- 安装插件不会下载 Chromium。钉版本由所用核心目录里的 `node src/cli.js up` 下载，约 210 MB；没有钉版本时回退到系统 Chrome 或 Edge。离线安装命令为 `node src/cli.js up --from <zip>`，登记系统浏览器用 `node src/cli.js up --system`。
+- 安装插件不会下载 Chromium。钉版本由所用核心目录里的 `node src/cli.js up` 下载，约 210 MB；没有钉版本时回退到系统 Chrome（Windows 也可用 Edge）。离线安装命令为 `node src/cli.js up --from <zip>`，登记系统浏览器用 `node src/cli.js up --system`。
+- 核心支持 Windows 10/11 与 Linux x64。Linux 需要 Chromium 的系统运行库、字体和用于隔离显示的 Xvfb；安装条件见核心包的 README，核心的 `doctor` 会检查缺少的运行库。Linux 的 OCR 通过 `IPSENAV_OCR_CMD` 接入，凭据库使用系统 Secret Service。
 
 ## 模型的使用方式
 
@@ -93,7 +94,7 @@ Bing 查询使用 `+` 分隔空格，结果从页面 `textContent` 读取，`lim
 
 ### 登录
 
-登录只在用户明确要求时进行。`ipsenav_login {action:"begin"}` 打开一个可见的无痕窗口，用户在窗口中自行登录；`commit` 读取该窗口的 cookie，写进持久 profile，随后关窗并删除临时目录。`cancel` 直接关窗，不写 profile。没有捕获到 cookie 时 `commit` 报错并保留窗口。session cookie 导入后改为 30 天后过期。整个过程不读取、不保存用户名和密码，也不复制 localStorage 或 IndexedDB。
+登录只在用户明确要求时进行。`ipsenav_login {action:"begin"}` 打开一个可见的无痕窗口，用户在窗口中自行登录；`commit` 读取该窗口的 cookie，写进持久 profile，随后关窗并删除临时目录。`cancel` 直接关窗，不写 profile。没有捕获到 cookie 时 `commit` 报错并保留窗口。session cookie 导入后改为 30 天后过期。整个过程不读取、不保存用户名和密码，也不复制 localStorage 或 IndexedDB。Linux 运行环境没有当前用户的图形显示时不能打开登录窗口，应改用核心的 cookie 导入；正常浏览仍可使用私有 Xvfb 或无头模式。
 
 ### 扩展
 
@@ -107,7 +108,7 @@ Bing 查询使用 `+` 分隔空格，结果从页面 `textContent` 读取，`lim
 |---|---|
 | 核心目录 | 覆盖核心解析顺序的第一项。留空时依次取 `IPSENAV_DSH_REPO`、随插件安装的 `ipsenav-browser-core`；填写后以该值作为核心目录 |
 | 默认 Profile | 留空时取 `IPSENAV_DSH_PROFILE` 或 `work` |
-| 截图与录屏目录 | 留空时取 `IPSENAV_DSH_MEDIA_DIR` 或 `<临时目录>\ipsenav-dsh` |
+| 截图与录屏目录 | 留空时取 `IPSENAV_DSH_MEDIA_DIR` 或系统临时目录下的 `ipsenav-dsh` |
 | 动作超时 | 10–600 秒，默认 180 |
 | 加载插件时打开浏览器 | 默认关闭；开启后保存设置或加载插件时立即打开会话 |
 
