@@ -9,7 +9,7 @@ import assert from 'node:assert/strict'
 import { existsSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { mkdtemp, readFile, rm } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rm } from 'node:fs/promises'
 import { pathToFileURL } from 'node:url'
 import test from 'node:test'
 
@@ -32,6 +32,8 @@ const skip = process.platform !== 'linux'
 
 test('Linux 真核心：状态、导航、观察、截图与关闭都经过插件工具', { skip, timeout: 120000 }, async () => {
   const home = await mkdtemp(path.join(os.tmpdir(), 'ipsenav-plugin-linux-'))
+  const workspace = path.join(home, 'workspace')
+  await mkdir(workspace, { recursive: true })
   const previous = { home: process.env.IPSENAV_HOME, chrome: process.env.IPSENAV_CHROME }
   process.env.IPSENAV_HOME = home
   process.env.IPSENAV_CHROME = chrome
@@ -66,7 +68,8 @@ test('Linux 真核心：状态、导航、观察、截图与关闭都经过插�
   }
   const config = Object.fromEntries(Object.keys(values).map((key) => [key, { get: () => values[key] }]))
   plugin.apply(ctx, config)
-  const call = (name, args = {}) => tools.get(name).execute(args, {})
+  const exec = { agent: { session: { header: { cwd: workspace } } } }
+  const call = (name, args = {}, context = exec) => tools.get(name).execute(args, context)
   let opened = false
   try {
     assert.equal(tools.size, 13, `工具数不对: ${[...tools.keys()].join(', ')}`)
@@ -82,6 +85,10 @@ test('Linux 真核心：状态、导航、观察、截图与关闭都经过插�
     const observed = await call('ipsenav_observe', { level: 'outline' })
     assert.equal(observed.level, 'outline')
     assert.match(JSON.stringify(observed), /Plugin Linux|开始/)
+    const extracted = await call('ipsenav_extract', { mode: 'text' })
+    assert.match(JSON.stringify(extracted), /开始/)
+    const devtools = await call('ipsenav_devtools', { action: 'summary' })
+    assert.equal(typeof devtools, 'object')
 
     const state = await call('ipsenav_state')
     assert.match(state.url, /^data:text\/html/)
@@ -89,6 +96,29 @@ test('Linux 真核心：状态、导航、观察、截图与关闭都经过插�
     assert.ok(shot.bytes > 100)
     const image = await readFile(shot.path)
     assert.equal(image.length, shot.bytes)
+
+    const flow = {
+      description: 'Linux 上层脚本联调',
+      steps: [
+        { op: 'navigate', url: `data:text/html;charset=utf-8,${encodeURIComponent(
+          '<!doctype html><title>Script Flow</title><p id="out">script-ok</p>',
+        )}` },
+        { op: 'waitFor', selector: '#out', timeout: 2000 },
+      ],
+      extract: { mode: 'text', scope: '#out', maxChars: 500 },
+    }
+    const saved = await call('ipsenav_script', { action: 'save', name: 'linux-flow', definition: flow })
+    assert.equal(saved.saved, true)
+    assert.match(saved.file, /\.ipsenav\/linux-flow\.ipsenav$/)
+    const listed = await call('ipsenav_script', { action: 'list' })
+    assert.ok(listed.scripts.some((item) => item.name === 'linux-flow'))
+    const shown = await call('ipsenav_script', { action: 'show', name: 'linux-flow' })
+    assert.equal(shown.steps.length, 2)
+    const ran = await call('ipsenav_script', { action: 'run', name: 'linux-flow' })
+    assert.equal(ran.ok, true, JSON.stringify(ran.error))
+    assert.match(JSON.stringify(ran.output), /script-ok/)
+    const removed = await call('ipsenav_script', { action: 'remove', name: 'linux-flow' })
+    assert.equal(removed.removed, true)
   } finally {
     if (opened) await call('ipsenav_session', { action: 'close' }).catch(() => {})
     cleanup?.()
