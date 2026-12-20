@@ -2,7 +2,7 @@
 
 > 核查日期：2026-12-18，Asia/Hong_Kong。页面原文来自当天直接请求的公开页面；各站自报的数据日期照录。搜索引擎摘要中的旧快照单独标明。索引站会继续改版，本文件保留核查当时能互相印证的字段、原文与源码位置。
 >
-> 项目状态更新：2026-12-20 收尾已准备 `ipsenav-browser-core@0.24.0` 与 `dsh-plugin-ipsenav-browser@0.13.0`，两者尚未发布到 npm。下文页面字段仍是 2026-12-18 的核查快照；项目版本、工具数量与依赖范围已按待发布的 0.13.0 源码更新。外部页面是否随后刷新不在本次快照内。
+> 项目状态更新：2026-12-20 已发布 `ipsenav-browser-core@0.24.0` 与 `dsh-plugin-ipsenav-browser@0.13.0` 到 npm。下文页面字段仍是 2026-12-18 的核查快照；项目版本、工具数量与依赖范围已按实际发布的 0.13.0 更新。外部页面是否随后刷新不在本次快照内。
 >
 > 本文件只记录可复核的事实错误，不推断索引站的主观动机。核心与插件的对象、版本和仓库边界，以两个仓库的清单与源码为准。
 
@@ -14,8 +14,8 @@
 |---|---|---|
 | 仓库 | `42ans/Ipsenav-browser` | `42ans/dsh-plugin-ipsenav-browser` |
 | npm 包 | `ipsenav-browser-core` | `dsh-plugin-ipsenav-browser` |
-| 当前 npm 最新版（2026-12-20） | `0.23.0` | `0.12.0` |
-| 本轮收尾源码版本（待发布） | `0.24.0` | `0.13.0` |
+| 当前 npm 最新版（2026-12-20） | `0.24.0` | `0.13.0` |
+| 本轮发布版本（已发布） | `0.24.0` | `0.13.0` |
 | 入口 | `ipsenav` CLI 与 stdio JSON-RPC | DSH Host 插件、14 个 `ipsenav_*` 工具与一份 skill |
 | `dsh` 字段 | 无；核心按设计不是 DSH 插件包 | `dsh.bundle.patch` 为 `./cordis.patch.yml` |
 | `engines.dsh` | 不适用 | `0.13.0` 为 `^0.3.0-rc.3`；`0.12.0` 为 `>=0.2.2-rc.5 <0.3.0` |
@@ -25,7 +25,7 @@
 - 核心 [`package.json`](https://github.com/42ans/Ipsenav-browser/blob/main/package.json) 的 `name` 是 `ipsenav-browser-core`，没有 `dsh` 字段。
 - 插件 [`package.json`](package.json) 的 `name` 是 `dsh-plugin-ipsenav-browser`，版本 `0.13.0`，`dsh.bundle.patch` 为 `./cordis.patch.yml`。
 - 插件 [`index.js`](index.js) 的 `toolList` 注册 `ipsenav_manual`、`ipsenav_webfetch`、`ipsenav_search`、`ipsenav_script`、`ipsenav_state`、`ipsenav_devtools`、`ipsenav_observe`、`ipsenav_screenshot`、`ipsenav_record`、`ipsenav_act`、`ipsenav_extract`、`ipsenav_session`、`ipsenav_extension`、`ipsenav_login`，共 14 个。核查时的未发布中间状态还没有 `ipsenav_manual`，已发布的 `0.12.0` 为 13 个。
-- 待发布的插件 `0.13.0` 声明依赖 `ipsenav-browser-core: ^0.24.0`；核查时本地源码仍依赖 `^0.23.0`，已发布的 `0.12.0` 也依赖 `^0.23.0`。核心是插件依赖的浏览器引擎，插件是另一个仓库发布的 DSH 适配层。
+- 已发布的插件 `0.13.0` 声明依赖 `ipsenav-browser-core: ^0.24.0`；2026-12-18 核查时本地源码仍依赖 `^0.23.0`，当时已发布的 `0.12.0` 也依赖 `^0.23.0`。核心是插件依赖的浏览器引擎，插件是另一个仓库发布的 DSH 适配层。
 
 2026-12-18 的 npm 查询结果，用作外部页面核查时的对照：
 
@@ -36,7 +36,7 @@ dsh-plugin-ipsenav-browser@0.12.0: engines.dsh = >=0.2.2-rc.5 <0.3.0
 dsh-plugin-ipsenav-browser: dist-tags.latest = 0.12.0
 ```
 
-`0.13.0` 在核查时与本次收尾时均尚未发布，源码准备依赖核心 `^0.24.0`。`0.12.0` 是 npm 上的正式版本；它同样声明 `dsh.bundle`，也不是核心包。索引站若只读核心仓库根目录，会同时漏掉这两个插件版本。
+`0.13.0` 在 2026-12-18 核查时尚未发布；2026-12-20 已与核心 `0.24.0` 一起发布。`0.12.0` 当时是 npm 上的正式版本；它同样声明 `dsh.bundle`，也不是核心包。索引站若只读核心仓库根目录，会同时漏掉这两个插件版本。
 
 ## dsh.so
 
@@ -57,9 +57,9 @@ dsh-plugin-ipsenav-browser: dist-tags.latest = 0.12.0
 
 同一批事实在插件对象上是另一组值：
 
-- 插件 `0.13.0` 位于独立插件仓库根目录，尚未发布；npm 最新为 `0.12.0`。两者都声明 `dsh.bundle.patch: ./cordis.patch.yml`。
+- 插件 `0.13.0` 位于独立插件仓库根目录，现已发布；2026-12-18 核查时 npm 最新为 `0.12.0`。两者都声明 `dsh.bundle.patch: ./cordis.patch.yml`。
 - `0.13.0` 的 `engines.dsh` 是 `^0.3.0-rc.3`，`0.12.0` 的 `engines.dsh` 是 `>=0.2.2-rc.5 <0.3.0`。「作者未声明 dsh 版本要求」对核心包成立，对两个插件版本都不成立。
-- 待发布的 `0.13.0` 注册 14 个工具，`0.12.0` 注册 13 个，都不是「不挂载任何插件能力」。
+- 已发布的 `0.13.0` 注册 14 个工具，`0.12.0` 注册 13 个，都不是「不挂载任何插件能力」。
 
 ### 错误
 
@@ -89,7 +89,7 @@ const response = await fetch(`http://127.0.0.1:${session.chrome.port}/json/list`
 
 ### 核对与错误
 
-这个判断对「核心仓库根目录的 `package.json`」成立，对插件包不成立。真正的插件包在另一个仓库的根目录；待发布的 `0.13.0` 注册 14 个工具，已发布的 `0.12.0` 注册 13 个。两者都声明 `dsh.bundle.patch`。
+这个判断对「核心仓库根目录的 `package.json`」成立，对插件包不成立。真正的插件包在另一个仓库的根目录；`0.13.0` 注册 14 个工具，`0.12.0` 注册 13 个。两者都声明 `dsh.bundle.patch`。
 
 dshfind 的错误是只读取了核心仓库根清单，就把该结论写成整个 Ipsenav 的插件可用性结论。它没有列出 `dsh-plugin-ipsenav-browser`，也没有把条目链接到插件仓库。这个「不是可安装的插件包」的结论对一个已经存在并声明 bundle 的插件包不成立。
 
@@ -152,7 +152,7 @@ await new Promise((resolve) => {
 
 ### 错误
 
-1. **版本过期。** 页面停在 `0.10.1`，数据生成于 2026-12-09；npm 最新仍为 `0.12.0`，收尾源码已到待发布的 `0.13.0`。`0.10.1` 的代码事实不能直接当成当前插件的行为。
+1. **版本过期。** 页面停在 `0.10.1`，数据生成于 2026-12-09；核查时 npm 最新为 `0.12.0`，现已发布 `0.13.0`。`0.10.1` 的代码事实不能直接当成当前插件的行为。
 2. **子进程被当成异常信号。** 插件与核心分成两个包后，插件要使用核心的浏览器引擎，必须启动 `node src/cli.js serve`。这是插件声明的依赖与正常架构，`spawn` 本身就是进程启动接口；页面只摘出调用形式，没有给出越权、外传或绕过审批的行为。
 3. **退出等待被误称为「时序规避」。** 第 227 行先请求关闭，第 233 行设置三秒上限，第 234–235 行在 `exit` 时清除定时器并结束等待。这段代码的用途是正常关闭时避免无限挂起，不是延时执行来规避加载检查。
 4. **「启动通过」与「未做加载实测」互相矛盾。** 页面顶部写启动通过，覆盖说明却写本次没有执行加载实测。所谓「运行时异常」「非零退出」也没有给出可复核的调用栈、退出码或复现步骤。没有这些材料，标签不能证明存在安全缺陷。
@@ -165,8 +165,8 @@ await new Promise((resolve) => {
 
 | 页面 | 核查时仍显示 | 当前事实 |
 |---|---|---|
-| [dshhub](https://dshhub.org/en/plugins/42ans/Ipsenav-browser--plugins-dsh-plugin-ipsenav-browser/) | 版本 `0.10.1`；Harness peer range `>=0.2.2-rc.5 <0.3.0`；安装命令固定旧提交并带 `plugins/dsh-plugin-ipsenav-browser` 路径；README 写留空时自动解析随插件安装的 core，再到环境变量 | 待发布插件为 `0.13.0`；`engines.dsh` 为 `^0.3.0-rc.3`；核心目录按设置页、`IPSENAV_DSH_REPO`、随插件安装的 core 的顺序解析 |
-| [findharness](https://findharness.com/plugins/42ans-ipsenav-browser-plugins-dsh-plugin-ipsenav-browser) | 简介写「nine tools」；仓库路径是 `42ans/ipsenav-browser/plugins/dsh-plugin-ipsenav-browser`；安装命令是 `github:42ans/ipsenav-browser`；README 来自旧单体仓库 | 待发布插件注册 14 个工具，位于独立仓库根目录，入口是 `dsh-plugin-ipsenav-browser` |
+| [dshhub](https://dshhub.org/en/plugins/42ans/Ipsenav-browser--plugins-dsh-plugin-ipsenav-browser/) | 版本 `0.10.1`；Harness peer range `>=0.2.2-rc.5 <0.3.0`；安装命令固定旧提交并带 `plugins/dsh-plugin-ipsenav-browser` 路径；README 写留空时自动解析随插件安装的 core，再到环境变量 | 已发布的 `0.13.0`；`engines.dsh` 为 `^0.3.0-rc.3`；核心目录按设置页、`IPSENAV_DSH_REPO`、随插件安装的 core 的顺序解析 |
+| [findharness](https://findharness.com/plugins/42ans-ipsenav-browser-plugins-dsh-plugin-ipsenav-browser) | 简介写「nine tools」；仓库路径是 `42ans/ipsenav-browser/plugins/dsh-plugin-ipsenav-browser`；安装命令是 `github:42ans/ipsenav-browser`；README 来自旧单体仓库 | `0.13.0` 注册 14 个工具，位于独立仓库根目录，入口是 `dsh-plugin-ipsenav-browser` |
 | [awesome-dsh-plugin](https://awesome-dsh-plugin.com/zh/p/42ans/Ipsenav-browser--plugins-dsh-plugin-ipsenav-browser/) | 页面写 npm 包 `v0.12.0`；README 仍写九个工具、旧引擎列表、`>=0.2.2-rc.5 <0.3.0`、同仓库 core 回退与首次打开自动下载浏览器 | `0.12.0` 是 npm 的正式版本，版本号本身没有错；但页面正文尚未更新到 `0.13.0` 的 14 个工具、`^0.3.0-rc.3`、两个独立仓库与新的核心解析顺序 |
 
 ## 搜索摘要中的旧能力标签
@@ -190,6 +190,6 @@ await new Promise((resolve) => {
 - 核心清单与实现：[package.json](https://github.com/42ans/Ipsenav-browser/blob/main/package.json)、[src/state.js](https://github.com/42ans/Ipsenav-browser/blob/main/src/state.js)、[src/runtime.js](https://github.com/42ans/Ipsenav-browser/blob/main/src/runtime.js)。
 - 插件清单与实现：[package.json](package.json)、[index.js](index.js)。
 - 2026-12-18 npm 端字段：`npm view ipsenav-browser-core@0.23.0 name version dsh` 无 `dsh` 输出；`npm view dsh-plugin-ipsenav-browser@0.12.0 dsh.bundle.patch engines.dsh` 返回 `./cordis.patch.yml` 与 `>=0.2.2-rc.5 <0.3.0`。
-- 2026-12-20 收尾准备的 npm 字段：本地清单中 `ipsenav-browser-core@0.24.0` 仍无 `dsh` 字段；`dsh-plugin-ipsenav-browser@0.13.0` 的 `dsh.bundle.patch` 为 `./cordis.patch.yml`，`engines.dsh` 为 `^0.3.0-rc.3`，依赖核心 `^0.24.0`。两个新版本尚未发布，发布后需要重新查询 registry 核对。
+- 2026-12-20 发布后的 npm 字段：`ipsenav-browser-core@0.24.0` 无 `dsh` 字段；`dsh-plugin-ipsenav-browser@0.13.0` 的 `dsh.bundle.patch` 为 `./cordis.patch.yml`，`engines.dsh` 为 `^0.3.0-rc.3`，依赖核心 `^0.24.0`。两个新版本的 `dist-tags.latest` 均已指向本次发布版本。
 - `dshku` 引用的 `0.10.1` 源码来自 npm 发布包，不是当前主分支。本文引用的行号与该发布包一致。
 - 2026-12-17 已完成第一轮页面核查，2026-12-18 重新请求当前页面并补充安装配置与安全结论的错配。本文覆盖前一轮结论；索引站后续改版不属于本次静态快照。

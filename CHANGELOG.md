@@ -1,8 +1,8 @@
 # 插件变更记录
 
-本文件记录 `dsh-plugin-ipsenav-browser` 对使用者可见的变化与升级要点。当前源码版本为 `0.13.0`，尚未发布；上一个公开发布版本为 `0.12.0`。
+本文件记录 `dsh-plugin-ipsenav-browser` 对使用者可见的变化与升级要点。当前源码版本与 npm 最新版均为 `0.13.0`；上一个公开发布版本为 `0.12.0`。
 
-## 0.13.0 · 待发布（2026-12-20 收尾）
+## 0.13.0 · 2026-12-20
 
 ### DSH 兼容与安装
 
@@ -44,7 +44,7 @@
 
 ### 升级须知
 
-- DSH profile 保存插件精确版本。发布后更新命令为 `dsh plugin --profile <profile> add dsh-plugin-ipsenav-browser@latest`；仍使用 DSH 0.2.x 的 profile 需要先把 DSH 升级到 0.3.x。安装 `0.13.0` 会一并取得 `ipsenav-browser-core@0.24.0`。
+- DSH profile 保存插件精确版本。更新命令为 `dsh plugin --profile <profile> add dsh-plugin-ipsenav-browser@latest`；仍使用 DSH 0.2.x 的 profile 需要先把 DSH 升级到 0.3.x。安装 `0.13.0` 会一并取得 `ipsenav-browser-core@0.24.0`。
 - 0.12.0 的旧核心默认把状态放在旧核心包目录的 `.ipsenav/`，目录不可写时放在用户主目录的 `.ipsenav/`。0.13.0 把状态移到会话工作区的 `.ipsenav/`，不会自动迁移命名 Profile。
 - 需要保留旧登录态时，在更新前复制旧 `profiles/<名字>/` 目录到 `<工作区>/.ipsenav/profiles/<名字>/`，或在新的 `<工作区>/.ipsenav/config.json` 中用 `profileHome` 指向旧 Profile 根。旧版默认位置见 README 的升级说明。
 - 插件设置字段名保持不变，已有设置继续生效。固定版本 Chromium 缓存可以重新下载；需要迁移的是保存登录态、Cookie 与扩展数据的命名 Profile。
