@@ -46,14 +46,14 @@
 
 - 命名 profile 默认位于 `<当前工作区>/.ipsenav/profiles/<名字>/`；一次性会话位于同一个根下的 `temp/run-*`，关闭即删。
 - Profile 根的优先级为 `IPSENAV_PROFILE_HOME` 环境变量、`config.json` 的 `profileHome`、默认的 `<主目录>/.ipsenav/profiles`。`profileHome` 中的相对路径按生效主目录解析。
-- 浏览器后端由同一配置文件的 `browser_mode` 或环境变量 `IPSENAV_BROWSER_MODE` 选择，环境变量优先于 `config.json`。两者都未设置时沿用核心既有自动顺序。`browser_mode` 的取值如下：
+- 浏览器后端由同一配置文件的 `browser_mode` 或环境变量 `IPSENAV_BROWSER_MODE` 选择，环境变量优先于 `config.json`。两者都未设置时沿用核心既有自动顺序。Firefox 的两个模式当前只在 Linux x64 可用，Windows、macOS 与 Linux arm64 暂时禁用。`browser_mode` 的取值如下：
 
   | 值 | 行为 |
   |---|---|
   | `system-chrome` | 使用系统 Chrome 或 Chromium 系浏览器，不可用时回退到固定版本 Chromium，两者都没有则报错 |
   | `chromium` | 使用固定版本 Chromium，不回退系统 Chrome，未安装时先运行 `ipsenav up` |
-  | `system-firefox` | 使用系统 Firefox 与 geckodriver，系统 Firefox 不可用时回退到固定版本 Firefox，两者都没有则报错 |
-  | `firefox` | 使用固定版本 Firefox 与 geckodriver，不回退系统 Firefox，未安装时先运行 `ipsenav up --firefox` |
+  | `system-firefox` | 仅 Linux x64：使用系统 Firefox 与 geckodriver，系统 Firefox 不可用时回退到固定版本 Firefox，两者都没有则报错 |
+  | `firefox` | 仅 Linux x64：使用固定版本 Firefox 与 geckodriver，不回退系统 Firefox，未解包时先运行 `ipsenav up --firefox` |
 
 - `browser_mode` 写入同一个 `config.json` 对象，默认创建的文件只含 `profileHome`，之后由用户加入该字段：
 
@@ -64,8 +64,8 @@
   }
   ```
 
-- 环境变量示例为 `IPSENAV_BROWSER_MODE=firefox`，由启动插件的宿主进程提供并传给核心。固定版本 Firefox 由 `ipsenav up --firefox` 安装 Firefox 与 geckodriver，安装动作不改变浏览器模式。`chromium` 与 `firefox` 缺少固定运行时报 `CONTAINER_ERROR`；非法取值报 `CONFIG_INVALID`，不会静默回退到另一个后端。
-- 浏览器模式在核心进程启动时读取，修改 `config.json` 或环境变量后需要重启插件运行时或核心才会生效。Firefox 的命名 profile 位于 `<当前工作区>/.ipsenav/profiles/.firefox/<名字>/`，与 Chromium profile 目录隔离。模式与运行时的配置由用户完成，模型不自行改写。
+- 环境变量示例为 `IPSENAV_BROWSER_MODE=firefox`，由启动插件的宿主进程提供并传给核心，仅 Linux x64 可用。固定版本 Firefox 由 `ipsenav up --firefox` 在 Linux x64 下载并解包官方归档与 geckodriver，解包动作不改变浏览器模式。Windows、macOS 与 Linux arm64 选择 `system-firefox` 或 `firefox` 时直接报 `CONTAINER_ERROR`，不查找、不下载、不解包也不启动 Firefox，并且不会回退 Chromium；即使安装了系统 Firefox 或设置 `IPSENAV_FIREFOX`、`IPSENAV_GECKODRIVER` 也无法绕过。`chromium` 与 `firefox` 缺少固定运行时报 `CONTAINER_ERROR`；非法取值报 `CONFIG_INVALID`，不会静默回退到另一个后端。
+- 浏览器模式在核心进程启动时读取，修改 `config.json` 或环境变量后需要重启插件运行时或核心才会生效。Linux x64 上 Firefox 的命名 profile 位于 `<当前工作区>/.ipsenav/profiles/.firefox/<名字>/`，与 Chromium profile 目录隔离。模式与运行时的配置由用户完成，模型不自行改写；Windows 与其他平台继续使用 Chromium 模式。
 - 环境变量由用户或宿主设置，工具参数不改写它。切换 profile 名字通过 `ipsenav_session {action:"open", profile:"…"}` 完成。存储位置与预期不符时，模型告知用户；`config.json` 的修改与 profile 目录的迁移由用户完成。
 - `ipsenav_script` 扫描同一工作区的 `.ipsenav/`。`config.json`、`vault.json`、`ipsenav-login.json` 等运行时文件不是脚本。登录态、profile 与 config 不属于可共享的可复用流程。
 - 核心在当前主目录的 `.ipsenav` 不可读写时退化到包根 `.ipsenav`，包根也不可用时退化到系统临时目录 `.ipsenav`。该情况属于运行环境异常，模型据实告知用户。
@@ -191,7 +191,7 @@ observe({ focus: { all: [{ role: "button" }, { not: { text: "取消" } }] } })
 
 ## firefox · Firefox 后端的优势与已知缺陷
 
-- 核心的 `browser_mode` 或 `IPSENAV_BROWSER_MODE` 为 `firefox` 或 `system-firefox` 时，当前会话使用桌面 Firefox，`ipsenav_state` 返回的 `engine` 为 `firefox`。以下任务优先选择 Firefox 后端：验证页面在 Firefox 中的真实行为、使用 Firefox 原生 WebExtension、录制 Firefox 原生 WebM，或验证 Windows 隐藏桌面与 Linux 私有 Xvfb 中的运行结果。
+- Firefox 后端当前只在 Linux x64 可用；Windows、macOS 与 Linux arm64 选择 `firefox` 或 `system-firefox` 会直接报平台限制，不查找、下载或启动 Firefox，模型应使用 Chromium 后端。Linux x64 上，`browser_mode` 或 `IPSENAV_BROWSER_MODE` 为 `firefox` 或 `system-firefox` 时，当前会话使用桌面 Firefox，`ipsenav_state` 返回的 `engine` 为 `firefox`。以下任务优先选择 Firefox 后端：验证页面在 Firefox 中的真实行为、使用 Firefox 原生 WebExtension、录制 Firefox 原生 WebM，或验证 Linux 私有 Xvfb 中的运行结果。
 - Firefox 后端直接使用 WebDriver BiDi，不把命令翻译成 CDP。`click` 的 `clicks:2/3` 在一条动作链内完成，双击或三击直接使用 `clicks` 字段，不拆成多次 `click` 步骤。
 - 显式输入法组合不可用，`key.text` 的 `mode:"ime"` 返回 `UNSUPPORTED`。输入最终文本使用默认 `commit` 或 `fast` 模式。任务必须验证 `compositionstart`、`compositionupdate` 或 `compositionend` 时，模型告知用户 Firefox 后端无法完成，建议由用户在可见窗口使用系统输入法，或由用户切换 Chromium 后端；模型不使用页面脚本伪造组合事件。
 - 可信 HTML5 拖放不可用，`drag` 的 `mode:"html5"` 返回 `UNSUPPORTED`。画布、滑块或自定义指针拖拽使用默认 `drag`。任务必须验证 `drop` 或 `dataTransfer` 时，模型告知用户改用 Chromium 后端；模型不通过页面脚本派发 `DragEvent` 冒充真实拖放。
@@ -199,7 +199,7 @@ observe({ focus: { all: [{ role: "button" }, { not: { text: "取消" } }] } })
 - 触摸会话由启动配置决定。普通 Firefox 会话调用 `viewport.set` 的 `device`、`mobile` 或 `touch` 返回 `UNSUPPORTED`，模型不重复重试，也不以 User-Agent 或页面脚本冒充触摸设备。宿主已设置 `IPSENAV_FIREFOX_TOUCH=1` 并重启运行时，或核心调用方已传 `touch:true` 时，`viewport.set` 可使用 5 个触点、`pointer: coarse` 与 `hover: none` 的会话；触点数量不能改为其他值，会话中不能切回鼠标主设备。任务需要动态切换设备或非 5 个触点时，建议用户切换 Chromium 后端。
 - Firefox 登录窗口克隆目标 profile，提交时保留持久 Cookie、Partitioned 分区属性、localStorage 与 IndexedDB，取消不修改目标。该路径不适用 `replace`。非 Secure 的 session Cookie 转为 30 天后过期；仅剩 Secure 状态的 session Cookie 时提交返回 `UNSUPPORTED` 并保留窗口，结果中的 `skippedSecureSession` 表示未持久化的数量。模型据实说明哪些 Cookie 没有保留，不声称登录态完整；需要这类登录态时建议用户切换 Chromium 后端或在持久 Firefox profile 中手动登录。
 - `navigator.webdriver` 在 Firefox 中保持为 `true`，没有可用的关闭开关，本仓库不注入伪装。模型不承诺隐藏自动化特征，也不以脚本改写该值冒充真实环境。
-- Windows 隐藏桌面不提供 WebGL，Linux 私有 Xvfb 的 WebGL 由 Mesa llvmpipe 提供；封闭 shadow root 无法枚举，跨源 iframe 应切换到子 frame 上下文操作，Firefox 的完整辅助功能树依赖 classic 端点补全，截图 `scale` 只接受 1。遇到这些边界时，模型按 `errors` 与 `frames` 章节的替代路径处理。
+- Linux 私有 Xvfb 的 WebGL 由 Mesa llvmpipe 提供；封闭 shadow root 无法枚举，跨源 iframe 应切换到子 frame 上下文操作，Firefox 的完整辅助功能树依赖 classic 端点补全，截图 `scale` 只接受 1。遇到这些边界时，模型按 `errors` 与 `frames` 章节的替代路径处理；需要原生 GPU 渲染时使用 Linux 可见桌面或 Chromium。
 - 需要显式输入法组合、可信 HTML5 拖放、Chrome 扩展或会话内动态切换设备时，模型建议用户改用 Chromium 后端，不自行改写 `browser_mode` 或 `IPSENAV_BROWSER_MODE`。
 
 ## scripts · 工作区脚本 .ipsenav/

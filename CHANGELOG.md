@@ -10,6 +10,7 @@
 - 插件拆分为独立仓库 `42ans/dsh-plugin-ipsenav-browser`。核心目录只按设置页的「核心目录」、`IPSENAV_DSH_REPO`、随插件安装的 `ipsenav-browser-core` 顺序解析，不再查找同仓库的 core。
 - 源码安装需要先执行 `npm ci` 安装插件依赖，再执行 `dsh plugin --profile <profile> add .`。npm 安装与 `.tgz` 安装继续自动解析核心依赖。
 - 依赖范围更新为 `ipsenav-browser-core@^0.24.0`。插件 `0.13.0` 取得固定版本 Chromium、Firefox 后端、Linux 支持与新的状态布局。
+- Firefox 后端与核心的 `node src/cli.js up --firefox` 当前只在 Linux x64 开放，Windows 与其他平台暂时禁用。其他平台选择 `system-firefox` 或 `firefox` 会直接报 `CONTAINER_ERROR`，不查找、不下载、不解压也不启动 Firefox，且不会回退 Chromium；即使安装系统 Firefox 或设置 `IPSENAV_FIREFOX`、`IPSENAV_GECKODRIVER` 也无法绕过。Windows 上此前测试启动 Firefox 留下的系统集成与 Mozilla 数据已清理。
 
 ### 工具与模型使用方式
 
@@ -46,4 +47,4 @@
 - 0.12.0 的旧核心默认把状态放在旧核心包目录的 `.ipsenav/`，目录不可写时放在用户主目录的 `.ipsenav/`。0.13.0 把状态移到会话工作区的 `.ipsenav/`，不会自动迁移命名 Profile。
 - 需要保留旧登录态时，在更新前复制旧 `profiles/<名字>/` 目录到 `<工作区>/.ipsenav/profiles/<名字>/`，或在新的 `<工作区>/.ipsenav/config.json` 中用 `profileHome` 指向旧 Profile 根。旧版默认位置见 README 的升级说明。
 - 插件设置字段名保持不变，已有设置继续生效。固定版本 Chromium 缓存可以重新下载；需要迁移的是保存登录态、Cookie 与扩展数据的命名 Profile。
-- 更新完成后重启 DSH 或重载插件，运行一次浏览器工具并核对路由到的新工作区状态。旧 skill 名称 `ipsenav-browser` 由 `ipsenav` 替代，旧名称不再注册。
+- 更新完成后重启 DSH 或重载插件，运行一次浏览器工具并核对路由到的新工作区状态。旧 skill 名称 `ipsenav-browser` 由 `ipsenav` 替代，旧名称不再注册。Firefox 后端当前只在 Linux x64 可用，Windows 与其他平台继续使用 Chromium 模式。

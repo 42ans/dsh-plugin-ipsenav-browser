@@ -2,7 +2,7 @@
 
 # Ipsenav 浏览器 DSH 插件
 
-`dsh-plugin-ipsenav-browser` 是 Ipsenav 的 DeepSeek Harness 适配层。它注册 14 个 `ipsenav_*` 工具，由模型通过核心的 `node src/cli.js serve` 驱动真实 Chromium 或 Firefox 后端。其中 `ipsenav_manual` 按章节返回面向模型的操作手册；另有一份 `ipsenav` skill，用于显式要求本次任务使用浏览器。
+`dsh-plugin-ipsenav-browser` 是 Ipsenav 的 DeepSeek Harness 适配层。它注册 14 个 `ipsenav_*` 工具，由模型通过核心的 `node src/cli.js serve` 驱动真实 Chromium 或 Firefox 后端；Firefox 当前只在 Linux x64 可用。其中 `ipsenav_manual` 按章节返回面向模型的操作手册；另有一份 `ipsenav` skill，用于显式要求本次任务使用浏览器。
 
 插件不含 CDP、输入、截图或 profile 实现，依赖独立仓库发布的 [`ipsenav-browser-core`](https://github.com/42ans/Ipsenav-browser)。核心也可以脱离插件，直接通过 CLI 或 stdio JSON-RPC 使用。
 
@@ -10,7 +10,7 @@
 
 ## 为什么选择 Ipsenav 浏览器
 
-真实的网站并不总是一段可以直接下载的正文。页面可能要先点击、滚动、填写表单或登录，甚至经过无感的人机验证。Ipsenav 浏览器为 DeepSeek Harness 接入真实浏览器，补上的正是操作真实网页的能力：AI 可以打开需要登录或操作后才出现的内容，填写表单、提交任务，并确认结果是否符合预期。默认使用 Chromium；需要验证 Firefox 页面行为或使用 Firefox 原生扩展时，可以通过 `browser_mode` 切换后端。
+真实的网站并不总是一段可以直接下载的正文。页面可能要先点击、滚动、填写表单或登录，甚至经过无感的人机验证。Ipsenav 浏览器为 DeepSeek Harness 接入真实浏览器，补上的正是操作真实网页的能力：AI 可以打开需要登录或操作后才出现的内容，填写表单、提交任务，并确认结果是否符合预期。默认使用 Chromium；Linux x64 上需要验证 Firefox 页面行为或使用 Firefox 原生扩展时，可以通过 `browser_mode` 切换后端，其他平台暂时只能使用 Chromium。
 
 对希望把网页任务交给 AI 的用户，Ipsenav 浏览器是一个值得安装的选择。一套工具覆盖读取、操作和验证；系统提示只注入入口和大致用法，完整说明书由模型按任务调用 `ipsenav_manual` 读取。
 
@@ -31,8 +31,8 @@ dsh plugin --profile <profile> add .
 
 - 插件要求 Node 22+，`engines.dsh` 为 `^0.3.0-rc.3`，范围覆盖 DSH 0.3.x、不含 0.4。版本不符时 `dsh plugin` 会拒绝安装或激活。
 - 从 npm 安装会解析 `dependencies`，一并安装 `ipsenav-browser-core`。目录安装是 `link:`，不会代装依赖，因此源码安装需要先运行 `npm ci`。
-- 安装插件不会下载浏览器运行时。固定版本 Chromium 由所用核心目录里的 `node src/cli.js up` 下载，约 210 MB；固定版本 Firefox 与 geckodriver 由 `node src/cli.js up --firefox` 安装。没有固定版本时可回退到系统 Chrome，Windows 上也可用 Edge。离线安装命令为 `node src/cli.js up --from <zip>`，登记系统浏览器用 `node src/cli.js up --system`。
-- 核心支持 Windows 10/11 与 Linux x64。Linux 需要 Chromium 的系统运行库、字体和用于隔离显示的 Xvfb；安装条件见核心包的 README，核心的 `doctor` 会检查缺少的运行库。Linux 的 OCR 通过 `IPSENAV_OCR_CMD` 接入，凭据库使用系统 Secret Service。
+- 安装插件不会下载浏览器运行时。固定版本 Chromium 由所用核心目录里的 `node src/cli.js up` 下载，约 210 MB。固定版本 Firefox 与 geckodriver 只在 Linux x64 由 `node src/cli.js up --firefox` 下载并解包；Windows 与其他平台暂时禁用 Firefox，选择 Firefox 模式或执行 `up --firefox` 会直接报错，不查找、不下载、不解包也不启动 Firefox。没有固定版本时可回退到系统 Chrome，Windows 上也可用 Edge。离线安装命令为 `node src/cli.js up --from <zip>`，登记系统浏览器用 `node src/cli.js up --system`。
+- 核心支持 Windows 10/11 与 Linux x64；其中 Firefox 后端与 `up --firefox` 当前只允许在 Linux x64 使用。Linux 需要 Chromium 的系统运行库、字体和用于隔离显示的 Xvfb；安装条件见核心包的 README，核心的 `doctor` 会检查缺少的运行库。Linux 的 OCR 通过 `IPSENAV_OCR_CMD` 接入，凭据库使用系统 Secret Service。
 
 ### 升级
 
@@ -48,7 +48,7 @@ dsh plugin --profile <profile> add dsh-plugin-ipsenav-browser@latest
 
 - 0.12.0 的旧核心默认把状态放在旧核心包目录的 `.ipsenav/`，目录不可写时放在用户主目录的 `.ipsenav/`。`0.13.0` 在每次浏览器工具调用时把会话工作区设为核心主目录，状态位于 `<工作区>/.ipsenav/`，Profile 默认位于 `<工作区>/.ipsenav/profiles/`。
 - 需要保留旧登录态时，在更新前备份命名 Profile。旧版默认位置是 DSH profile 下 `node_modules/ipsenav-browser-core/.ipsenav/profiles/<名字>/`；曾设置 `IPSENAV_HOME` 的旧安装位于该变量直接指向的目录下的 `profiles/<名字>/`。把需要保留的 `<名字>/` 目录复制到 `<工作区>/.ipsenav/profiles/<名字>/`，或在新的 `<工作区>/.ipsenav/config.json` 中用 `profileHome` 指向旧 Profile 根。
-- 固定版本 Chromium 缓存可以重新下载；只有需要保留登录态、Cookie 与扩展数据的命名 Profile 需要迁移。Firefox 支持从 0.13.0 开始，旧版本没有 Firefox Profile。
+- 固定版本 Chromium 缓存可以重新下载；只有需要保留登录态、Cookie 与扩展数据的命名 Profile 需要迁移。Firefox 支持从 0.13.0 开始，当前只在 Linux x64 可用；旧版本没有 Firefox Profile。
 
 ## 模型的使用方式
 
@@ -99,7 +99,7 @@ Profile 根按 `IPSENAV_PROFILE_HOME` 环境变量、`config.json` 的 `profileH
 
 工作区变化时插件会关闭旧的 serve、浏览器会话与未提交的登录窗口，再按新工作区启动。更改 `config.json` 或环境变量后，需要让插件运行时或核心重启才会重新读取。profile 文件不会随配置自动迁移。
 
-浏览器后端由 `.ipsenav/config.json` 的 `browser_mode` 或宿主环境变量 `IPSENAV_BROWSER_MODE` 选择，环境变量优先。取值为 `system-chrome`、`chromium`、`system-firefox` 与 `firefox`；未设置时沿用核心既有自动顺序，`system-chrome` 与 `system-firefox` 在系统浏览器不可用时分别回退到固定版本 Chromium 与固定版本 Firefox，`chromium` 与 `firefox` 不回退。固定版本 Firefox 由核心的 `ipsenav up --firefox` 安装，安装动作不改变模式。配置示例与完整规则见核心 README 的“浏览器模式”一节和插件手册的 `storage` 章节。
+浏览器后端由 `.ipsenav/config.json` 的 `browser_mode` 或宿主环境变量 `IPSENAV_BROWSER_MODE` 选择，环境变量优先。取值为 `system-chrome`、`chromium`、`system-firefox` 与 `firefox`；未设置时沿用核心既有自动顺序。Linux x64 上，`system-chrome` 与 `system-firefox` 在系统浏览器不可用时分别回退到固定版本 Chromium 与固定版本 Firefox，`chromium` 与 `firefox` 不回退；固定版本 Firefox 由核心的 `ipsenav up --firefox` 下载并解包官方归档与 geckodriver，解包动作不改变模式。Windows、macOS 与 Linux arm64 的 `system-firefox` 与 `firefox` 会直接报 `CONTAINER_ERROR`，不查找、不下载、不解压也不启动 Firefox，且不会回退 Chromium；即使系统装有 Firefox 或设置 `IPSENAV_FIREFOX`、`IPSENAV_GECKODRIVER` 也无法绕过。配置示例与完整规则见核心 README 的“浏览器模式”一节和插件手册的 `storage` 章节。
 
 ### 搜索与回退
 
@@ -125,11 +125,11 @@ Bing 查询使用 `+` 分隔空格，结果从页面 `textContent` 读取，`lim
 
 ### 登录
 
-登录只在用户明确要求时进行。`ipsenav_login {action:"begin"}` 打开一个可见的临时窗口（Chromium 使用无痕上下文；Firefox 克隆目标 Firefox profile 到临时目录），用户在窗口中自行登录。Chromium 的 `commit` 读取窗口 cookie 写进持久 profile；Firefox 的 `commit` 关窗后用克隆替换目标，保留目标已有数据、持久 Cookie 与 Partitioned 分区属性，取消则丢弃克隆。session cookie 导入后改为 30 天后过期；Firefox 下非 Secure 的 session Cookie 会转换，Secure 的 session Cookie 因 BiDi 不暴露分区位而跳过并计入 `skippedSecureSession`，不降级成非分区 cookie；仅剩 Secure session Cookie 时 `commit` 报错并保留窗口。Firefox 克隆路径保留目标已有 Cookie，`replace` 不适用。整个过程不读取、不保存用户名和密码；Chromium 不复制 localStorage/IndexedDB，Firefox 克隆则原样保留 profile 数据。Linux 运行环境没有当前用户的图形显示时不能打开登录窗口，应改用核心的 cookie 导入；正常浏览仍可使用私有 Xvfb 或无头模式。
+登录只在用户明确要求时进行。`ipsenav_login {action:"begin"}` 打开一个可见的临时窗口（Chromium 使用无痕上下文；Linux x64 上的 Firefox 后端克隆目标 Firefox profile 到临时目录），用户在窗口中自行登录。Chromium 的 `commit` 读取窗口 cookie 写进持久 profile；Firefox 的 `commit` 关窗后用克隆替换目标，保留目标已有数据、持久 Cookie 与 Partitioned 分区属性，取消则丢弃克隆。session cookie 导入后改为 30 天后过期；Firefox 下非 Secure 的 session Cookie 会转换，Secure 的 session Cookie 因 BiDi 不暴露分区位而跳过并计入 `skippedSecureSession`，不降级成非分区 cookie；仅剩 Secure session Cookie 时 `commit` 报错并保留窗口。Firefox 克隆路径保留目标已有 Cookie，`replace` 不适用。整个过程不读取、不保存用户名和密码；Chromium 不复制 localStorage/IndexedDB，Firefox 克隆则原样保留 profile 数据。Linux 运行环境没有当前用户的图形显示时不能打开登录窗口，应改用核心的 cookie 导入；正常浏览仍可使用私有 Xvfb 或无头模式。
 
 ### 扩展
 
-`ipsenav_extension` 的来源包括解压目录、`.zip`、`.crx` 与 32 位 Web Store ID，这套流程面向 Chromium。任意 `http(s)` URL 需要显式 `allowUntrusted:true`。第一次安装会重启当前会话以启用运行时扩展能力，cookie 与 profile 保留，已打开的页面需要重新导航；之后的安装与卸载不重启。已打开的页面需要刷新才会运行 content script。插件进程重启后，运行时装过的扩展清单不保留。扩展页可以作为标签页打开，`popup` 打开真正的工具栏弹窗并切换过去；弹窗失去焦点即关闭。Firefox 不能直接安装 Chrome CRX 或 Web Store ID；其原生 WebExtension 通过核心 `extensions.install` 使用本地已签名 XPI 或未打包目录，不套用插件的 `chrome-extension://` 扩展页流程。需要此工具管理扩展时改用 Chromium 后端。
+`ipsenav_extension` 的来源包括解压目录、`.zip`、`.crx` 与 32 位 Web Store ID，这套流程面向 Chromium。任意 `http(s)` URL 需要显式 `allowUntrusted:true`。第一次安装会重启当前会话以启用运行时扩展能力，cookie 与 profile 保留，已打开的页面需要重新导航；之后的安装与卸载不重启。已打开的页面需要刷新才会运行 content script。插件进程重启后，运行时装过的扩展清单不保留。扩展页可以作为标签页打开，`popup` 打开真正的工具栏弹窗并切换过去；弹窗失去焦点即关闭。Linux x64 上的 Firefox 后端不能直接安装 Chrome CRX 或 Web Store ID；其原生 WebExtension 通过核心 `extensions.install` 使用本地已签名 XPI 或未打包目录，不套用插件的 `chrome-extension://` 扩展页流程。需要此工具管理扩展时改用 Chromium 后端。
 
 ## 设置
 
@@ -147,7 +147,7 @@ Bing 查询使用 `+` 分隔空格，结果从页面 `textContent` 读取，`lim
 
 - 同一时刻只维护一个浏览器会话，同一 profile 同时只能被一个进程占用，冲突返回 `PROFILE_BUSY`。Ipsenav 的 RPC 逐条串行处理，`ipsenav_act` 执行期间其他 Ipsenav 工具排队。
 - 浏览器崩溃或被杀导致的 `SESSION_LOST` 不会自动重放动作。先通过 `ipsenav_session {action:"status"}` 确认状态，再决定是否重发。活动标签被外部关掉时返回 `TARGET_GONE` 并尝试切到其他标签。
-- Firefox 后端支持主要浏览与自动化路径、原子双击、内置登录窗口与 Cookie 往返，以及在打开会话后经核心安装本地 Firefox WebExtension。触摸需要宿主设置 `IPSENAV_FIREFOX_TOUCH=1` 后重开插件运行时，且触点固定为 5；不能在会话中动态切换。仍不支持显式输入法组合、可信 HTML5 拖放、Chrome CRX 与 Web Store 扩展、`navigator.webdriver=false`；封闭 shadow root 不能枚举，跨源 iframe 应切换到子 frame 后操作。替代方案与分档见核心 README 的 Firefox 后端一节。
+- Firefox 后端当前只在 Linux x64 可用，Windows 与其他平台选择 Firefox 模式会报错，不下载也不启动。Linux x64 上的 Firefox 后端支持主要浏览与自动化路径、原子双击、内置登录窗口与 Cookie 往返，以及在打开会话后经核心安装本地 Firefox WebExtension。触摸需要宿主设置 `IPSENAV_FIREFOX_TOUCH=1` 后重开插件运行时，且触点固定为 5；不能在会话中动态切换。仍不支持显式输入法组合、可信 HTML5 拖放、Chrome CRX 与 Web Store 扩展、`navigator.webdriver=false`；封闭 shadow root 不能枚举，跨源 iframe 应切换到子 frame 后操作。替代方案与分档见核心 README 的 Firefox 后端一节。
 - 跨域 iframe，即 OOPIF，可能不在 `frame.list` 中，顶层观察也看不到其中的控件。此时通过视口截图测量坐标，再用 `ipsenav_act {op:"click",point:[x,y]}`；布局变化会使坐标失效。
 - 浏览器级快捷键、原生右键菜单、地址栏与 side panel 真面板不在可操作范围。扩展工具栏弹窗一次只有一个，关闭后旧 target id 失效。
 - `ipsenav` skill 的正文在插件启动时读取，修改后需要重载插件或重启 DSH。`ipsenav_manual` 每次调用读取随包 `manual/ipsenav.md`；手册文件缺失时只有该工具报 `MANUAL_UNAVAILABLE`，不影响浏览器工具。
