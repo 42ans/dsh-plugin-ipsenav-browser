@@ -81,6 +81,8 @@ dsh plugin --profile <profile> add dsh-plugin-ipsenav-browser@latest
 
 Ipsenav 的核心包是 `ipsenav-browser-core`，DSH 插件是另一个仓库的 `dsh-plugin-ipsenav-browser`。为了让索引站按仓库根目录识别时，包、仓库与发布物能够一一对应，项目已经重构拆分为两个独立仓库：`42ans/Ipsenav-browser` 只发布核心，`42ans/dsh-plugin-ipsenav-browser` 只发布插件。核心包按设计不声明 `dsh.bundle`，可安装的插件包才声明。一些索引站仍拿核心包代替插件包，把「核心不是插件」当成「Ipsenav 不是插件」，又用核心包的数据给插件下安装结论和安全结论；这类判断没有指向真正的插件对象。
 
+以下条目引用 2026-12-18 的页面快照；当前发布状态以本 README 顶部与 npm registry 为准。
+
 - **dsh.so** 把 `ipsenav-browser-core@0.23.0` 写成「插件版本」，安装入口指向核心仓库的 `v0.22.1` tag，再以未声明 `dsh.bundle` 为由称「装上也用不了插件功能」。页面还据核心根清单称「作者未声明 dsh 版本要求」，并把针对核心包的「静态扫描 低」「动态审计无结论」当作插件的整体评级。插件仓库根目录为 `0.13.0`，npm 最新版为 `0.12.0`；两者都声明 `dsh.bundle` 与 `engines.dsh`，核心包的扫描结果不能代表插件。
 - **dshfind** 只看了核心仓库根目录的 `package.json`，没有检查真正的插件包，就宣告「这不是可安装的插件包」。
 - **dshplugin.online** 在 Tools 插件页展示 `ipsenav-browser-core` 的包名、版本和安装命令，README 也抓自核心仓库，工具数停在 10。当前插件注册 14 个工具。
@@ -155,12 +157,12 @@ Bing 查询使用 `+` 分隔空格，结果从页面 `textContent` 读取，`lim
 
 ## 安全声明
 
-插件以当前用户身份在 DSH 中运行，能启动核心进程、驱动 Chromium、安装扩展、保存登录态，也能让模型读写网页、上传调用方指定的本机文件并把截图和录屏写入本地。它不是沙箱。工具返回的页面文本、截图和脚本输出会进入 DSH 会话，并交给该会话使用的模型服务。
+插件以当前用户身份在 DSH 中运行，能启动核心进程、驱动 Chromium（以及 Linux x64 上的 Firefox）、安装扩展、保存登录态，也能让模型读写网页、上传调用方指定的本机文件并把截图和录屏写入本地。它不是沙箱。工具返回的页面文本、截图和脚本输出会进入 DSH 会话，并交给该会话使用的模型服务。
 
 - 设置页的「核心目录」是当作可执行代码来源使用的，插件会启动其中的 `src/cli.js serve`。该目录只能指向可信的 `ipsenav-browser-core` 副本。
 - Profile 跨会话保存 cookie、localStorage、IndexedDB 和扩展数据，登录后的 profile 可以直接访问已登录站点。工作区被同步、提交、打包或共享时，其中的登录态可能一起泄漏；`IPSENAV_PROFILE_HOME` 或 `profileHome` 可把 profile 放到受控位置，运行态目录应排除在版本控制之外。
 - 页面脚本、工作区 `.ipsenav/` 脚本和安装的扩展都可能是第三方代码。扩展拥有对应 Chromium 或 Firefox 授予的权限；`allowUntrusted` 接受任意 HTTP 与 HTTPS 来源。`ipsenav_act` 的 `upload` 会读取调用方指定的本机文件并送入页面，下载与媒体工具会把结果写入本地。
-- 插件没有额外的遥测或统计上报。浏览器访问的站点、核心下载 Chromium 与按 Web Store ID 查询扩展的请求，以及配置模型后的页面摘要，分别发往对应的站点或模型服务。
+- 插件没有额外的遥测或统计上报。浏览器访问的站点、核心下载 Chromium、在 Linux x64 下载 Firefox 与 geckodriver、按 Web Store ID 查询扩展的请求，以及配置模型后的页面摘要，分别发往对应的站点或模型服务。
 - 索引站的摘要和自动评分不是安全审计。当前没有第三方安全审计，插件按原样提供，不附带担保。GPL-3.0-or-later 是许可证，不是安全承诺。
 
 ## 开发与发布

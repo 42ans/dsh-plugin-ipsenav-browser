@@ -30,7 +30,7 @@
 | `ipsenav_record` | 以 `start`、`stop`、`status` 管理 `.webm` 录制 |
 | `ipsenav_session` | 查看、打开或关闭会话，切换 profile；登录态与扩展数据跟随 profile |
 | `ipsenav_extension` | 安装、列出或卸载扩展，打开扩展页或工具栏弹窗 |
-| `ipsenav_login` | 管理可见登录窗口：`begin` 打开窗口，`commit` 只复制 cookie，`cancel` 丢弃 |
+| `ipsenav_login` | 管理可见登录窗口：`begin` 打开窗口，`commit` 在 Chromium 下复制 cookie、在 Firefox 下提交克隆的 profile，`cancel` 丢弃 |
 | `ipsenav_manual` | `{section?}`：没有章节时返回目录，有章节时返回对应正文；不启动浏览器，不需要工作区 |
 
 ## storage · 目录、配置与 Profile

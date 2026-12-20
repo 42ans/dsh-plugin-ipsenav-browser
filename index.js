@@ -15,7 +15,7 @@
  * 设计约束（第一版）：
  * - 一个插件进程一个浏览器会话，首次调用时惰性 open，之后复用；
  * - 普通会话走 Ipsenav 默认的隔离桌面（不可见）；
- * - 登录窗口是一个**可见**的 Chrome 窗口：用户在里面正常登录，我们只读 cookie（D32）；
+ * - 登录窗口可见且临时：Chromium 使用无痕上下文并只导 cookie，Linux x64 Firefox 克隆目标 profile；两条路径都不读密码；
  * - 录屏在同一个浏览器里开一个离屏窗口做编码，不新增用户可见标签（D33）；
  * - act 不自动重试：重放可能重复提交。
  *
@@ -851,8 +851,8 @@ function createRuntime(options) {
       return {
         ...result,
         surface: 'window',
-        hint: '登录窗口已经打开（临时 profile、关闭即删；Chromium 为无痕上下文，Firefox 使用一次性 profile）。请用户在那个窗口里完成登录并回复；'
-          + '然后调用 ipsenav_login {action:"commit"} 复制登录态并关窗。',
+        hint: '登录窗口已经打开（临时窗口、关闭即删；Chromium 使用无痕上下文并只复制 cookie，Linux x64 上的 Firefox 克隆目标 profile 并在提交时替换）。请用户在那个窗口里完成登录并回复；'
+          + '然后调用 ipsenav_login {action:"commit"} 提交登录态并关窗。',
       }
     }
 
@@ -1431,6 +1431,7 @@ function createRuntime(options) {
           + 'ipsenav_act {op:"tab.open", url:"chrome-extension://<id>/<page>"}. '
           + '`popup` opens the extension\'s real toolbar popup and switches to it, so observe/act can click inside it '
           + '(the popup closes when it loses focus). `remove` takes the `id` from `list`. '
+          + 'This tool manages Chromium extensions; on Linux x64, Firefox native WebExtensions are installed through the core extensions.install API instead. '
           + 'Extensions are arbitrary code: only install sources the user trusts.',
         parameters: {
           type: 'object',
@@ -1464,10 +1465,11 @@ function createRuntime(options) {
         description:
           'Copy the user\'s real login state into the persistent profile without handling passwords. '
           + 'Only call this after the user explicitly asks to log in to a site. '
-          + '`begin` opens a visible incognito Chrome window (a throwaway profile deleted on close; it never touches the user\'s own browser). '
-          + 'It returns loginId and surface "window". '
-          + 'Ask the user to log in in that window and to reply when done, then call `commit`, which copies cookies only and closes it. '
-          + '`commit` with no cookies fails and keeps the login open for retry; `cancel` closes it without saving.',
+          + '`begin` opens a visible temporary window and returns loginId and surface "window"; it never uses the user\'s own browser window. '
+          + 'On Chromium it uses an incognito context and `commit` copies cookies only into the persistent profile. '
+          + 'On Linux x64 Firefox it clones the target profile and `commit` swaps the clone in, preserving existing cookies, partitioned cookie attributes and site storage. '
+          + 'Ask the user to log in in that window and to reply when done, then call `commit`; `cancel` closes the window or discards the clone. '
+          + 'Neither path reads passwords. `commit` with no captured cookies fails and keeps the login open for retry.',
         parameters: {
           type: 'object',
           required: ['action'],
@@ -1475,12 +1477,12 @@ function createRuntime(options) {
             action: {
               type: 'string',
               enum: ['begin', 'commit', 'cancel'],
-              description: 'begin opens the window; commit imports cookies and closes it; cancel discards.',
+              description: 'begin opens the window; commit writes the login state to the profile and closes it; cancel discards it.',
             },
             url: { type: 'string', description: 'begin: optional start page for the login window.' },
             profile: { type: 'string', description: 'begin: target profile (default the current session profile).' },
             loginId: { type: 'string', description: 'commit/cancel: the id returned by begin; optional when only one is open.' },
-            replace: { type: 'boolean', description: 'commit: clear existing profile cookies before importing.' },
+            replace: { type: 'boolean', description: 'commit: clear existing profile cookies before importing (Chromium only).' },
           },
         },
         execute: loginAction,

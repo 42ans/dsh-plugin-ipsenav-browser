@@ -2,7 +2,7 @@
   "name": "dsh-plugin-ipsenav-browser",
   "version": "0.13.0",
   "type": "module",
-  "description": "Drive real Chromium or Firefox from DeepSeek Harness with human-like input: observe, click, fill, screenshot, record, manage extensions and keep persistent logins.",
+  "description": "Drive real Chromium, plus Firefox on Linux x64, from DeepSeek Harness with human-like input: observe, click, fill, screenshot, record, manage extensions and keep persistent logins.",
   "license": "GPL-3.0-or-later",
   "author": "42ANS WORKSHOP",
   "homepage": "https://www.42ans.com/ipsenav",

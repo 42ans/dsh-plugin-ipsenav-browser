@@ -47,6 +47,10 @@ test('独立仓库：manifest、索引和双语显示名都指向插件自己', 
   assert.ok(manifest.files.includes('act-result.js'), 'act 结果分类模块必须随插件发布')
   assert.equal(zh.meta.title, 'Ipsenav 浏览器')
   assert.equal(en.meta.title, 'Ipsenav Browser')
+  assert.match(en.meta.description, /Firefox on Linux x64/)
+  assert.match(en.meta.description, /clones the target profile/)
+  assert.match(zh.meta.description, /Linux x64/)
+  assert.match(zh.meta.description, /克隆目标 profile/)
 })
 
 test('可发布：不设 private、声明 engines.dsh，依赖范围对齐锁定的 core', () => {
@@ -204,6 +208,9 @@ test('apply：volatile 保存重建运行时，工具不重复且卸载后清空
   apply(ctx, config)
   assert.equal(active.size, TOOL_COUNT)
   assert.ok(active.has('ipsenav_manual'))
+  assert.match(definitions.get('ipsenav_login').description, /copies cookies only/)
+  assert.match(definitions.get('ipsenav_login').description, /clones the target profile/)
+  assert.match(definitions.get('ipsenav_extension').description, /Firefox native WebExtensions/)
   assert.equal(skills, 1)
   assert.ok(plugin.inject.includes('systemPrompt'), '工具说明不依赖 skill 目录发现，需要 systemPrompt 注入')
   assert.equal(skillRegistration.name, 'ipsenav')

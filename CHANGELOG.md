@@ -39,6 +39,7 @@
 
 - 修复搜索把自动恢复误判为普通导航失败并丢失原因的问题。新增 `act-result.js` 区分步骤前恢复与步骤内失败，随 npm 包发布。
 - 修复登录、扩展与工作区状态在 Firefox 下的说明与提示；登录窗口按所选后端分派，Firefox 使用 profile 克隆并保留原有数据。
+- 修正 `ipsenav_login` 与扩展工具说明、登录提示、包描述与 locale，使登录流程明确区分 Chromium 只复制 cookie 与 Linux x64 Firefox 克隆目标 profile，并把 Firefox 支持范围统一标为 Linux x64。
 - 随包文件新增 `act-result.js`、`search.js`、`manual.js`、`manual/ipsenav.md` 与 `skills/ipsenav/SKILL.md`。测试增加独立仓库清单、搜索、脚本、手册与 Linux 真核心联调用例；CI 运行 `npm ci`、`npm test`、`npm pack --dry-run`，并保留 Linux 真核心作业。
 
 ### 升级须知
