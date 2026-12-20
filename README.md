@@ -36,13 +36,13 @@ dsh plugin --profile <profile> add .
 
 ### 升级
 
-DSH profile 在 `package.json` 中记录插件的精确版本，普通依赖更新不会自动换到新版本。`0.13.0` 发布后，已安装的 profile 使用 `add` 指定新版本或 `latest`，再按 DSH 的提示重载插件或重启 DSH：
+DSH profile 在 `package.json` 中记录插件的精确版本，普通依赖更新不会自动换到新版本。`0.13.0` 已发布；已安装的 profile 使用 `add` 指定新版本，再按 DSH 的提示重载插件或重启 DSH。DSH 使用的 pnpm 带有供应链发布年龄策略，刚发布的新版本用 `@latest` 可能仍保留锁定的旧版本；需要立即更新时直接指定版本：
 
 ```sh
-dsh plugin --profile <profile> add dsh-plugin-ipsenav-browser@latest
+dsh plugin --profile <profile> add dsh-plugin-ipsenav-browser@0.13.0
 ```
 
-插件 0.13.0 要求 DSH `^0.3.0-rc.3`。仍在使用 DSH 0.2.x 的 profile 需要把 DSH 升级到 0.3.x 后再安装本版本。发布后安装 `0.13.0` 会一并取得 `ipsenav-browser-core@^0.24.0`，不需要单独更新核心；独立使用核心包时用 `npm install -g ipsenav-browser-core@latest` 更新。插件设置字段名保持不变，已有设置继续生效。
+插件 0.13.0 要求 DSH `^0.3.0-rc.3`。仍在使用 DSH 0.2.x 的 profile 需要把 DSH 升级到 0.3.x 后再安装本版本。安装 `0.13.0` 会一并取得 `ipsenav-browser-core@^0.24.0`，不需要单独更新核心；独立使用核心包时用 `npm install -g ipsenav-browser-core@latest` 更新。插件设置字段名保持不变，已有设置继续生效。
 
 0.12.0 与 0.13.0 的状态位置不同，升级不会自动迁移命名 Profile：
 
