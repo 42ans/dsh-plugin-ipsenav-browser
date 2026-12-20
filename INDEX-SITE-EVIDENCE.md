@@ -185,6 +185,16 @@ await new Promise((resolve) => {
 | 把能力标签当作安全结论 | 子进程、文件、环境变量、本地端口访问是浏览器自动化的必要组成；标签没有说明是否越权或对外泄露 |
 | 把自动评分当作人工审计 | 自动扫描自己声明可能误报、可能漏报；未入动态队列不是通过，低风险也不是对插件的独立担保 |
 
+## 2026-12-20 发布后复查
+
+发布后重新打开以下页面，页面仍显示旧对象或旧版本，尚未采用本次发布：
+
+- **dsh.so** 仍将核心仓库 `42ans/Ipsenav-browser` 作为插件条目，页面上的插件版本仍显示 `ipsenav-browser-core@0.23.0`，安装命令仍指向核心包，未列出独立插件仓库与 `0.13.0`。
+- **dshplugin.online** 仍展示核心包 `ipsenav-browser-core@0.23.0`、`Tools 10` 与旧 README，未更新到 14 个工具。
+- **dshfind** 仍指向核心仓库并给出「这不是可安装的插件包」的结论，未列出 `42ans/dsh-plugin-ipsenav-browser`。
+
+这说明上述条目需要在索引站侧重新抓取或重新收录；本仓库的 npm 包、独立插件仓库、tag、Release 与 `market/index.json` 已完成发布，当前值以 npm registry 与插件 README 顶部为准。其余索引页面未在本次发布后逐一复查，保留 2026-12-18 的核查快照。
+
 ## 复核材料
 
 - 核心清单与实现：[package.json](https://github.com/42ans/Ipsenav-browser/blob/main/package.json)、[src/state.js](https://github.com/42ans/Ipsenav-browser/blob/main/src/state.js)、[src/runtime.js](https://github.com/42ans/Ipsenav-browser/blob/main/src/runtime.js)。
