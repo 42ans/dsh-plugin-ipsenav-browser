@@ -17,7 +17,7 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
-      - run: npm test
+      - run: node --test test/*.test.js
       - run: npm pack --dry-run
 
   linux-core:
@@ -45,6 +45,6 @@ jobs:
           sudo install -d -m 1777 /tmp/.X11-unix
       - run: node core/src/cli.js up
       - run: npm ci
-      - run: npm test
+      - run: node --test test/*.test.js
         env:
           IPSENAV_TEST_CORE_REPO: ${{ github.workspace }}/core
