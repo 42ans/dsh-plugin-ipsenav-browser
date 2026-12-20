@@ -6,7 +6,10 @@
  * 不启动浏览器、不连 CLI：createRuntime 在第一次 RPC 前不会 spawn 子进程。
  */
 import assert from 'node:assert/strict'
+import os from 'node:os'
+import path from 'node:path'
 import { readFileSync } from 'node:fs'
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import test from 'node:test'
 
 // 先让 npm ci 装好 schemastery 与 core；这样配置与运行时用例才可执行。
@@ -21,6 +24,9 @@ try {
 const { Config, apply } = plugin ?? {}
 
 const FIELDS = ['repo', 'profile', 'mediaDir', 'actTimeoutSeconds', 'openOnStart']
+const SKILL_DESCRIPTION =
+  '提供使用 Ipsenav 浏览器工具访问和操作网页、观察页面状态、核对结果与排查问题的方法。'
+const TOOL_COUNT = 14
 
 test('独立仓库：manifest、索引和双语显示名都指向插件自己', () => {
   const root = new URL('../', import.meta.url)
@@ -73,19 +79,91 @@ test('Config：设置字段全部是 volatile，默认值可解析', { skip }, (
   assert.equal(value.openOnStart.get(), false)
 })
 
+test('skill：id 为 ipsenav，正文与注册文案一致', () => {
+  const source = readFileSync(new URL('../skills/ipsenav/SKILL.md', import.meta.url), 'utf8')
+  const frontmatter = source.match(/^---\r?\n([\s\S]*?)\r?\n---\r?\n/)
+  assert.ok(frontmatter, 'skill 需要 frontmatter')
+  const field = (name) => frontmatter[1].match(new RegExp(`^${name}: (.*)$`, 'm'))?.[1]
+  assert.equal(field('name'), 'ipsenav')
+  assert.equal(field('description'), SKILL_DESCRIPTION)
+  assert.doesNotMatch(SKILL_DESCRIPTION, /[你您()（）]/)
+  assert.match(source, /用户调用 `ipsenav` 技能时，要求本次任务使用 Ipsenav 浏览器工具/)
+  assert.match(source, /完整说明书由 `ipsenav_manual` 按章节提供/)
+  assert.match(source, /无参数调用返回目录/)
+  assert.doesNotMatch(source, /[你您（）]/)
+  assert.doesNotMatch(source, /## focus ·/, '完整手册放在 manual/，skill 只保留调用要求与读取入口')
+})
+
+test('manual：章节可枚举、可单独读取，storage 覆盖主目录与 profile 优先级', async () => {
+  const { loadManual, outlineManual, readManual } = await import('../manual.js')
+  const manual = loadManual()
+  assert.match(manual.title, /Ipsenav/)
+  const source = readFileSync(new URL('../manual/ipsenav.md', import.meta.url), 'utf8')
+  assert.doesNotMatch(source, /[你您（）？！]/, '说明书采用第三人称信息式语言，不用括号、问句或感叹句')
+  assert.doesNotMatch(source, /## 0\.|Playbook|一句话/, '指南不复述摘要或加载旧编号')
+  const ids = manual.sections.map((section) => section.id)
+  assert.deepEqual(ids, [
+    'start', 'tools', 'storage', 'loop', 'focus', 'forms', 'read', 'search',
+    'errors', 'frames', 'login', 'firefox', 'scripts', 'assert', 'economy', 'examples',
+  ])
+  assert.equal(new Set(ids).size, ids.length)
+  const outline = outlineManual(manual)
+  assert.equal(outline.sections.length, ids.length)
+  assert.equal(Object.hasOwn(outline, 'content'), false)
+  assert.ok(outline.hint.includes('ipsenav_manual'))
+  assert.equal(readManual(manual, 'missing'), null)
+
+  const storage = readManual(manual, 'storage')
+  assert.equal(storage.id, 'storage')
+  assert.match(storage.content, /IPSENAV_HOME/)
+  assert.match(storage.content, /当前 DSH 会话的工作区目录/)
+  assert.match(storage.content, /config\.json/)
+  assert.match(storage.content, /profileHome/)
+  assert.match(storage.content, /IPSENAV_PROFILE_HOME/)
+  assert.match(storage.content, /环境变量/)
+  assert.match(storage.content, /\.ipsenav\/profiles/)
+  assert.match(storage.content, /包根/)
+  assert.match(storage.content, /临时目录/)
+  assert.match(storage.content, /browser_mode/)
+  assert.match(storage.content, /IPSENAV_BROWSER_MODE/)
+  assert.match(storage.content, /system-chrome/)
+  assert.match(storage.content, /system-firefox/)
+  assert.match(storage.content, /ipsenav up --firefox/)
+  assert.match(storage.content, /`firefox`/)
+  const firefox = readManual(manual, 'firefox')
+  assert.equal(firefox.id, 'firefox')
+  assert.match(firefox.content, /UNSUPPORTED/)
+  assert.match(firefox.content, /skippedSecureSession/)
+  assert.match(firefox.content, /navigator\.webdriver/)
+  const tools = readManual(manual, 'tools')
+  assert.match(tools.content, /ipsenav_manual/)
+})
+
 test('apply：volatile 保存重建运行时，工具不重复且卸载后清空', { skip }, async () => {
   const values = { repo: '', profile: 'work', mediaDir: '', actTimeoutSeconds: 180, openOnStart: false }
   const config = Object.fromEntries(FIELDS.map((key) => [key, { get: () => values[key] }]))
 
   const events = new Map()
   const active = new Set()
+  const definitions = new Map()
   let removed = 0
   let skills = 0
+  let skillRegistration = null
+  let promptRegistration = null
   let cleanup = null
 
   const ctx = {
     inject(names, callback) {
-      if (names.includes('skills')) callback({ skills: { register: () => { skills += 1 } } })
+      if (names.includes('skills')) {
+        callback({
+          skills: {
+            register: (definition) => {
+              skills += 1
+              skillRegistration = definition
+            },
+          },
+        })
+      }
     },
     effect(callback) {
       cleanup = callback()
@@ -94,11 +172,19 @@ test('apply：volatile 保存重建运行时，工具不重复且卸载后清空
       events.set(name, [...(events.get(name) ?? []), listener])
       return () => events.set(name, (events.get(name) ?? []).filter((item) => item !== listener))
     },
+    systemPrompt: {
+      section(definition) {
+        promptRegistration = definition
+        return () => {}
+      },
+    },
     tools: {
       register(definition) {
         active.add(definition.name)
+        definitions.set(definition.name, definition)
         return () => {
           active.delete(definition.name)
+          definitions.delete(definition.name)
           removed += 1
         }
       },
@@ -116,23 +202,133 @@ test('apply：volatile 保存重建运行时，工具不重复且卸载后清空
   }
 
   apply(ctx, config)
-  assert.equal(active.size, 13)
+  assert.equal(active.size, TOOL_COUNT)
+  assert.ok(active.has('ipsenav_manual'))
   assert.equal(skills, 1)
+  assert.ok(plugin.inject.includes('systemPrompt'), '工具说明不依赖 skill 目录发现，需要 systemPrompt 注入')
+  assert.equal(skillRegistration.name, 'ipsenav')
+  assert.equal(skillRegistration.description, SKILL_DESCRIPTION)
+  assert.equal(promptRegistration.name, 'tool:ipsenav')
+  assert.equal(promptRegistration.interpolate, false)
+  assert.match(promptRegistration.text, /网站前端/)
+  assert.match(promptRegistration.text, /人机验证/)
+  assert.match(promptRegistration.text, /403、429/)
+  assert.match(promptRegistration.text, /截图留证、录屏/)
+  assert.match(promptRegistration.text, /当前会话提供 Ipsenav 浏览器工具/)
+  assert.match(promptRegistration.text, /大致流程/)
+  assert.match(promptRegistration.text, /ipsenav_manual/)
+  assert.match(promptRegistration.text, /第一次使用、参数不确定或需要确认配置与 profile 位置时，先获取目录/)
+  assert.doesNotMatch(promptRegistration.text, /[你您（）]/)
   assert.equal((events.get('loader/volatile-update') ?? []).length, 1)
+
+  const outline = await definitions.get('ipsenav_manual').execute({}, {})
+  assert.ok(outline.sections.some((section) => section.id === 'storage'))
+  const chapter = await definitions.get('ipsenav_manual').execute({ section: 'storage' }, {})
+  assert.equal(chapter.id, 'storage')
+  assert.match(chapter.content, /IPSENAV_PROFILE_HOME/)
+  await assert.rejects(
+    () => definitions.get('ipsenav_manual').execute({ section: 'no-such-section' }, {}),
+    /INVALID_ARGUMENT.*可用章节/,
+  )
 
   values.profile = 'alt'
   emit('loader/volatile-update')
-  await waitFor(() => removed === 13 && active.size === 13)
+  await waitFor(() => removed === TOOL_COUNT && active.size === TOOL_COUNT)
 
   // 连续两次保存必须排队，不能重叠成 26 个活动工具。
   values.actTimeoutSeconds = 240
   emit('loader/volatile-update')
   values.mediaDir = 'D:\\media'
   emit('loader/volatile-update')
-  await waitFor(() => removed === 39 && active.size === 13)
+  await waitFor(() => removed === TOOL_COUNT * 3 && active.size === TOOL_COUNT)
   assert.equal((events.get('loader/volatile-update') ?? []).length, 1)
 
   cleanup()
   await waitFor(() => active.size === 0)
-  assert.equal(removed, 52)
+  assert.equal(removed, TOOL_COUNT * 4)
+})
+
+test('工具调用自动把 IPSENAV_HOME 设为会话工作区，换工作区会重启核心', { skip, timeout: 30000 }, async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), 'ipsenav-plugin-home-'))
+  const repo = path.join(root, 'fake-core')
+  const workspaceA = path.join(root, 'workspace-a')
+  const workspaceB = path.join(root, 'workspace-b')
+  const mediaDir = path.join(root, 'media')
+  const logFile = path.join(root, 'spawns.ndjson')
+  await mkdir(path.join(repo, 'src'), { recursive: true })
+  await mkdir(workspaceA, { recursive: true })
+  await mkdir(workspaceB, { recursive: true })
+  await mkdir(path.join(workspaceA, '.ipsenav'), { recursive: true })
+  await writeFile(
+    path.join(workspaceA, '.ipsenav', 'config.json'),
+    JSON.stringify({ profileHome: path.join(workspaceA, '.ipsenav', 'profiles') }),
+    'utf8',
+  )
+  const fakeCore = [
+    "import { appendFileSync } from 'node:fs'",
+    "import readline from 'node:readline'",
+    "const log = process.env.IPSENAV_TEST_FAKE_LOG",
+    "appendFileSync(log, JSON.stringify({ home: process.env.IPSENAV_HOME ?? null }) + '\\n')",
+    'const rl = readline.createInterface({ input: process.stdin, crlfDelay: Infinity })',
+    "rl.on('line', (line) => {",
+    '  const msg = JSON.parse(line)',
+    '  let result = { ok: true }',
+    "  if (msg.method === 'session.open') result = { sessionId: 'fake-session-' + process.pid }",
+    "  if (msg.method === 'state') result = { alive: true, url: 'data:text/html,fake', tabs: [{ active: true, url: 'data:text/html,fake', title: 'fake' }] }",
+    "  if (msg.method === 'shutdown') result = { closed: true }",
+    "  process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id: msg.id, result }) + '\\n')",
+    "  if (msg.method === 'shutdown') { rl.close(); setTimeout(() => process.exit(0), 10) }",
+    '})',
+  ].join('\n')
+  await writeFile(path.join(repo, 'src', 'cli.js'), fakeCore, 'utf8')
+
+  const previous = {
+    home: process.env.IPSENAV_HOME,
+    log: process.env.IPSENAV_TEST_FAKE_LOG,
+  }
+  process.env.IPSENAV_HOME = path.join(root, 'host-home-should-not-win')
+  process.env.IPSENAV_TEST_FAKE_LOG = logFile
+  const tools = new Map()
+  let cleanup = null
+  const ctx = {
+    inject(names, callback) {
+      if (names.includes('skills')) callback({ skills: { register() {} } })
+    },
+    effect(callback) {
+      cleanup = callback()
+    },
+    on() {
+      return () => {}
+    },
+    systemPrompt: { section: () => () => {} },
+    tools: {
+      register(definition) {
+        tools.set(definition.name, definition)
+        return () => tools.delete(definition.name)
+      },
+    },
+  }
+  const values = { repo, profile: 'work', mediaDir, actTimeoutSeconds: 30, openOnStart: false }
+  const config = Object.fromEntries(FIELDS.map((key) => [key, { get: () => values[key] }]))
+  plugin.apply(ctx, config)
+  const execFor = (cwd) => ({ agent: { session: { header: { cwd } } } })
+  try {
+    const first = await tools.get('ipsenav_state').execute({}, execFor(workspaceA))
+    assert.equal(first.alive, true)
+    const listed = await tools.get('ipsenav_script').execute({ action: 'list' }, execFor(workspaceA))
+    assert.deepEqual(listed.errors, [], '运行时 config.json 不应被当成脚本')
+    const second = await tools.get('ipsenav_state').execute({}, execFor(workspaceB))
+    assert.equal(second.alive, true)
+    const spawns = (await readFile(logFile, 'utf8')).trim().split(/\r?\n/).map((line) => JSON.parse(line))
+    assert.deepEqual(spawns.map((item) => item.home), [workspaceA, workspaceB])
+    assert.notEqual(spawns[0].home, process.env.IPSENAV_HOME)
+  } finally {
+    cleanup?.()
+    await new Promise((resolve) => setTimeout(resolve, 400))
+    if (previous.home === undefined) delete process.env.IPSENAV_HOME
+    else process.env.IPSENAV_HOME = previous.home
+    if (previous.log === undefined) delete process.env.IPSENAV_TEST_FAKE_LOG
+    else process.env.IPSENAV_TEST_FAKE_LOG = previous.log
+    await rm(root, { recursive: true, force: true, maxRetries: 5 }).catch(() => {})
+  }
 })

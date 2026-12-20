@@ -2,15 +2,17 @@
 
 # Ipsenav 浏览器 DSH 插件
 
-`dsh-plugin-ipsenav-browser` 是 Ipsenav 的 DeepSeek Harness 适配层。它注册 13 个 `ipsenav_*` 工具和一份按需加载的 `ipsenav-browser` skill，由模型通过核心的 `node src/cli.js serve` 驱动真实 Chromium。
+`dsh-plugin-ipsenav-browser` 是 Ipsenav 的 DeepSeek Harness 适配层。它注册 14 个 `ipsenav_*` 工具，由模型通过核心的 `node src/cli.js serve` 驱动真实 Chromium 或 Firefox 后端。其中 `ipsenav_manual` 按章节返回面向模型的操作手册；另有一份 `ipsenav` skill，用于显式要求本次任务使用浏览器。
 
 插件不含 CDP、输入、截图或 profile 实现，依赖独立仓库发布的 [`ipsenav-browser-core`](https://github.com/42ans/Ipsenav-browser)。核心也可以脱离插件，直接通过 CLI 或 stdio JSON-RPC 使用。
 
+> 仓库当前版本为 `0.13.0`，尚未发布到 npm；npm 最新版为 `0.12.0`。下文的 `0.13.0` 更新命令与发布后的版本状态在完成 npm 发布后生效。
+
 ## 为什么选择 Ipsenav 浏览器
 
-真实的网站并不总是一段可以直接下载的正文。页面可能要先点击、滚动、填写表单或登录，甚至经过无感的人机验证。Ipsenav 浏览器为 DeepSeek Harness 接入真实 Chrome，补上的正是操作真实网页的能力：AI 可以打开需要登录或操作后才出现的内容，填写表单、提交任务，并确认结果是否符合预期。
+真实的网站并不总是一段可以直接下载的正文。页面可能要先点击、滚动、填写表单或登录，甚至经过无感的人机验证。Ipsenav 浏览器为 DeepSeek Harness 接入真实浏览器，补上的正是操作真实网页的能力：AI 可以打开需要登录或操作后才出现的内容，填写表单、提交任务，并确认结果是否符合预期。默认使用 Chromium；需要验证 Firefox 页面行为或使用 Firefox 原生扩展时，可以通过 `browser_mode` 切换后端。
 
-对希望把网页任务交给 AI 的用户，Ipsenav 浏览器是一个值得安装的选择。一套工具覆盖读取、操作和验证，按需加载的 skill 只在需要时提供操作指引，真实 Chrome 的能力就此进入 DSH。
+对希望把网页任务交给 AI 的用户，Ipsenav 浏览器是一个值得安装的选择。一套工具覆盖读取、操作和验证；系统提示只注入入口和大致用法，完整说明书由模型按任务调用 `ipsenav_manual` 读取。
 
 ## 安装
 
@@ -29,19 +31,38 @@ dsh plugin --profile <profile> add .
 
 - 插件要求 Node 22+，`engines.dsh` 为 `^0.3.0-rc.3`，范围覆盖 DSH 0.3.x、不含 0.4。版本不符时 `dsh plugin` 会拒绝安装或激活。
 - 从 npm 安装会解析 `dependencies`，一并安装 `ipsenav-browser-core`。目录安装是 `link:`，不会代装依赖，因此源码安装需要先运行 `npm ci`。
-- 安装插件不会下载 Chromium。钉版本由所用核心目录里的 `node src/cli.js up` 下载，约 210 MB；没有钉版本时回退到系统 Chrome（Windows 也可用 Edge）。离线安装命令为 `node src/cli.js up --from <zip>`，登记系统浏览器用 `node src/cli.js up --system`。
+- 安装插件不会下载浏览器运行时。固定版本 Chromium 由所用核心目录里的 `node src/cli.js up` 下载，约 210 MB；固定版本 Firefox 与 geckodriver 由 `node src/cli.js up --firefox` 安装。没有固定版本时可回退到系统 Chrome，Windows 上也可用 Edge。离线安装命令为 `node src/cli.js up --from <zip>`，登记系统浏览器用 `node src/cli.js up --system`。
 - 核心支持 Windows 10/11 与 Linux x64。Linux 需要 Chromium 的系统运行库、字体和用于隔离显示的 Xvfb；安装条件见核心包的 README，核心的 `doctor` 会检查缺少的运行库。Linux 的 OCR 通过 `IPSENAV_OCR_CMD` 接入，凭据库使用系统 Secret Service。
+
+### 升级
+
+DSH profile 在 `package.json` 中记录插件的精确版本，普通依赖更新不会自动换到新版本。`0.13.0` 发布后，已安装的 profile 使用 `add` 指定新版本或 `latest`，再按 DSH 的提示重载插件或重启 DSH：
+
+```sh
+dsh plugin --profile <profile> add dsh-plugin-ipsenav-browser@latest
+```
+
+插件 0.13.0 要求 DSH `^0.3.0-rc.3`。仍在使用 DSH 0.2.x 的 profile 需要把 DSH 升级到 0.3.x 后再安装本版本。发布后安装 `0.13.0` 会一并取得 `ipsenav-browser-core@^0.24.0`，不需要单独更新核心；独立使用核心包时用 `npm install -g ipsenav-browser-core@latest` 更新。插件设置字段名保持不变，已有设置继续生效。
+
+0.12.0 与 0.13.0 的状态位置不同，升级不会自动迁移命名 Profile：
+
+- 0.12.0 的旧核心默认把状态放在旧核心包目录的 `.ipsenav/`，目录不可写时放在用户主目录的 `.ipsenav/`。`0.13.0` 在每次浏览器工具调用时把会话工作区设为核心主目录，状态位于 `<工作区>/.ipsenav/`，Profile 默认位于 `<工作区>/.ipsenav/profiles/`。
+- 需要保留旧登录态时，在更新前备份命名 Profile。旧版默认位置是 DSH profile 下 `node_modules/ipsenav-browser-core/.ipsenav/profiles/<名字>/`；曾设置 `IPSENAV_HOME` 的旧安装位于该变量直接指向的目录下的 `profiles/<名字>/`。把需要保留的 `<名字>/` 目录复制到 `<工作区>/.ipsenav/profiles/<名字>/`，或在新的 `<工作区>/.ipsenav/config.json` 中用 `profileHome` 指向旧 Profile 根。
+- 固定版本 Chromium 缓存可以重新下载；只有需要保留登录态、Cookie 与扩展数据的命名 Profile 需要迁移。Firefox 支持从 0.13.0 开始，旧版本没有 Firefox Profile。
 
 ## 模型的使用方式
 
-模型遇到内置 `web_fetch` 或 `web_search` 返回 403、空壳、验证码，或任务需要执行 JavaScript、操作控件、处理登录时，加载 `ipsenav-browser` skill。skill 只在需要时进入上下文，工具描述只保留路由级信息，详细流程以 skill 正文为准。
+插件的系统提示节 `tool:ipsenav` 告知模型有 `ipsenav_*` 浏览器工具、适用任务和大致流程：先用 `ipsenav_webfetch` 或 `ipsenav_observe` 取得节点与 `ref`，用 `ipsenav_act` 操作，用 `ipsenav_extract` 读取，用断言或 `ipsenav_devtools` 核对。适用任务包括网站前端开发、验收与全量测试，可能触发人机验证、需要登录或交互的网站，提交表单、下载文件等改变站点状态的操作，内置网页工具返回 403、429、验证码、登录页、空壳或截断内容，以及需要截图、录屏、检查控制台或网络失败时。
 
-手册规定的默认路径是先用 `ipsenav_webfetch` 或 `ipsenav_observe` 的 `focus` 取得所需节点，再用 `level:"compact"` 的观察结果取得 `ref`，交给 `ipsenav_act` 批量执行动作。数据由 `ipsenav_extract` 读取，结果由 `assert`、`state` 或 `devtools` 验证。`eval` 只读取工具拿不到的数据，不用于点击或改值。`ipsenav_webfetch` 的 `focus` 必填；整页正文由 `ipsenav_extract` 的 `text` 模式读取。
+同一系统提示节告知模型可以调用 `ipsenav_manual` 查询说明书。模型不带参数调用时只得到章节目录，再按任务读取 `storage`、`focus`、`errors` 等具体章节；工具描述只保留路由信息。手册包含检索优先的观察、填表与键盘、脚本格式、错误恢复、登录边界，以及工作区、配置与 profile 的存储规则。
+
+用户显式调用 `ipsenav` skill 时，技能要求本次任务使用 Ipsenav 浏览器工具，不以内置网页工具或其他自动化替代，并引导模型先读取手册。skill 本身不再复制完整手册。
 
 ## 工具
 
 | 工具 | 作用 |
 |---|---|
+| `ipsenav_manual` | 返回手册目录，或按 `section` 读取指定章节；不启动浏览器 |
 | `ipsenav_webfetch` | 打开网页，只返回 `focus` 命中的节点 |
 | `ipsenav_search` | 在真实浏览器中搜索，返回 title、url 与 snippet |
 | `ipsenav_script` | 列出、运行、保存、查看或删除工作区 `.ipsenav/` 里的脚本 |
@@ -60,15 +81,25 @@ dsh plugin --profile <profile> add .
 
 Ipsenav 的核心包是 `ipsenav-browser-core`，DSH 插件是另一个仓库的 `dsh-plugin-ipsenav-browser`。为了让索引站按仓库根目录识别时，包、仓库与发布物能够一一对应，项目已经重构拆分为两个独立仓库：`42ans/Ipsenav-browser` 只发布核心，`42ans/dsh-plugin-ipsenav-browser` 只发布插件。核心包按设计不声明 `dsh.bundle`，可安装的插件包才声明。一些索引站仍拿核心包代替插件包，把「核心不是插件」当成「Ipsenav 不是插件」，又用核心包的数据给插件下安装结论和安全结论；这类判断没有指向真正的插件对象。
 
-- **dsh.so** 把 `ipsenav-browser-core@0.23.0` 写成「插件版本」，安装入口指向核心仓库的 `v0.22.1` tag，再以未声明 `dsh.bundle` 为由称「装上也用不了插件功能」。页面还据核心根清单称「作者未声明 dsh 版本要求」，并把针对核心包的「静态扫描 低」「动态审计无结论」当作插件的整体评级。真正的插件仓库根目录为 `0.13.0`，npm 最新版为 `0.12.0`，两者都声明 `dsh.bundle` 与 `engines.dsh`；核心包的扫描结果不能代表插件。
+- **dsh.so** 把 `ipsenav-browser-core@0.23.0` 写成「插件版本」，安装入口指向核心仓库的 `v0.22.1` tag，再以未声明 `dsh.bundle` 为由称「装上也用不了插件功能」。页面还据核心根清单称「作者未声明 dsh 版本要求」，并把针对核心包的「静态扫描 低」「动态审计无结论」当作插件的整体评级。插件仓库根目录为 `0.13.0`，npm 最新版为 `0.12.0`；两者都声明 `dsh.bundle` 与 `engines.dsh`，核心包的扫描结果不能代表插件。
 - **dshfind** 只看了核心仓库根目录的 `package.json`，没有检查真正的插件包，就宣告「这不是可安装的插件包」。
-- **dshplugin.online** 在 Tools 插件页展示 `ipsenav-browser-core` 的包名、版本和安装命令，README 也抓自核心仓库，工具数停在 10。当前插件注册 13 个工具。
+- **dshplugin.online** 在 Tools 插件页展示 `ipsenav-browser-core` 的包名、版本和安装命令，README 也抓自核心仓库，工具数停在 10。当前插件注册 14 个工具。
 - **dshku** 停在 0.10.1，把关闭时等待子进程退出的定时器称为「时序规避」，把启动自身核心后端的子进程称为「子进程调用」，页面同时给出风险分 15。顶部写「启动通过」，结论区又保留「运行时异常」「非零退出」的提示。这些标签和分数是对正常实现的误读，不构成安全缺陷的证据。
-- **dshhub**、**findharness** 与 **awesome-dsh-plugin** 仍在展示旧版本、旧插件路径、旧 DSH 版本范围或九个工具的描述。仓库中的当前插件为 0.13.0，声明 DSH `^0.3.0-rc.3`，代码在独立仓库根目录，注册 13 个工具。
+- **dshhub**、**findharness** 与 **awesome-dsh-plugin** 仍在展示旧版本、旧插件路径、旧 DSH 版本范围或九个工具的描述。仓库中的当前插件为 0.13.0，声明 DSH `^0.3.0-rc.3`，代码在独立仓库根目录，注册 14 个工具。
 
-这些条目没有如实反映 Ipsenav 的当前状态，也不足以用作安装或安全判断的依据。页面原文、字段、核对方法与源码位置见 [索引站失实条目的证据与错误](INDEX-SITE-EVIDENCE.md)。
+这些条目没有如实反映 Ipsenav 的当前状态，也不足以用作安装或安全判断的依据。页面原文、字段、核对方法与源码位置见 [索引站失实条目的证据与错误](https://github.com/42ans/dsh-plugin-ipsenav-browser/blob/main/INDEX-SITE-EVIDENCE.md)。
 
 ## 操作细节
+
+### 工作区、配置与 Profile
+
+每次浏览器工具调用开始前，插件把传给核心子进程的 `IPSENAV_HOME` 设为当前 DSH 会话的工作区目录；宿主自己的 `IPSENAV_HOME` 不会覆盖这个值。核心据此把状态放在 `<工作区>/.ipsenav/`：首次使用即创建 `config.json`，默认 `profileHome` 是 `<工作区>/.ipsenav/profiles`。`ipsenav_manual` 只读随包手册，不使用工作区或浏览器状态。
+
+Profile 根按 `IPSENAV_PROFILE_HOME` 环境变量、`config.json` 的 `profileHome`、默认 `<工作区>/.ipsenav/profiles` 的顺序确定。环境变量由启动插件的宿主进程提供，传给核心后优先级最高；config 中的相对路径按生效主目录解析。设置页的默认 Profile 与 `ipsenav_session` 只选名字，不改存储根。主目录的 `.ipsenav` 不可读写时，核心依次退化到包根与系统临时目录下的 `.ipsenav`；`ipsenav doctor` 会显示实际位置。完整规则见[核心 README](https://github.com/42ans/Ipsenav-browser#主目录配置与-profile)。
+
+工作区变化时插件会关闭旧的 serve、浏览器会话与未提交的登录窗口，再按新工作区启动。更改 `config.json` 或环境变量后，需要让插件运行时或核心重启才会重新读取。profile 文件不会随配置自动迁移。
+
+浏览器后端由 `.ipsenav/config.json` 的 `browser_mode` 或宿主环境变量 `IPSENAV_BROWSER_MODE` 选择，环境变量优先。取值为 `system-chrome`、`chromium`、`system-firefox` 与 `firefox`；未设置时沿用核心既有自动顺序，`system-chrome` 与 `system-firefox` 在系统浏览器不可用时分别回退到固定版本 Chromium 与固定版本 Firefox，`chromium` 与 `firefox` 不回退。固定版本 Firefox 由核心的 `ipsenav up --firefox` 安装，安装动作不改变模式。配置示例与完整规则见核心 README 的“浏览器模式”一节和插件手册的 `storage` 章节。
 
 ### 搜索与回退
 
@@ -94,11 +125,11 @@ Bing 查询使用 `+` 分隔空格，结果从页面 `textContent` 读取，`lim
 
 ### 登录
 
-登录只在用户明确要求时进行。`ipsenav_login {action:"begin"}` 打开一个可见的无痕窗口，用户在窗口中自行登录；`commit` 读取该窗口的 cookie，写进持久 profile，随后关窗并删除临时目录。`cancel` 直接关窗，不写 profile。没有捕获到 cookie 时 `commit` 报错并保留窗口。session cookie 导入后改为 30 天后过期。整个过程不读取、不保存用户名和密码，也不复制 localStorage 或 IndexedDB。Linux 运行环境没有当前用户的图形显示时不能打开登录窗口，应改用核心的 cookie 导入；正常浏览仍可使用私有 Xvfb 或无头模式。
+登录只在用户明确要求时进行。`ipsenav_login {action:"begin"}` 打开一个可见的临时窗口（Chromium 使用无痕上下文；Firefox 克隆目标 Firefox profile 到临时目录），用户在窗口中自行登录。Chromium 的 `commit` 读取窗口 cookie 写进持久 profile；Firefox 的 `commit` 关窗后用克隆替换目标，保留目标已有数据、持久 Cookie 与 Partitioned 分区属性，取消则丢弃克隆。session cookie 导入后改为 30 天后过期；Firefox 下非 Secure 的 session Cookie 会转换，Secure 的 session Cookie 因 BiDi 不暴露分区位而跳过并计入 `skippedSecureSession`，不降级成非分区 cookie；仅剩 Secure session Cookie 时 `commit` 报错并保留窗口。Firefox 克隆路径保留目标已有 Cookie，`replace` 不适用。整个过程不读取、不保存用户名和密码；Chromium 不复制 localStorage/IndexedDB，Firefox 克隆则原样保留 profile 数据。Linux 运行环境没有当前用户的图形显示时不能打开登录窗口，应改用核心的 cookie 导入；正常浏览仍可使用私有 Xvfb 或无头模式。
 
 ### 扩展
 
-`ipsenav_extension` 的来源包括解压目录、`.zip`、`.crx` 与 32 位 Web Store ID。任意 `http(s)` URL 需要显式 `allowUntrusted:true`。第一次安装会重启当前会话以启用运行时扩展能力，cookie 与 profile 保留，已打开的页面需要重新导航；之后的安装与卸载不重启。已打开的页面需要刷新才会运行 content script。插件进程重启后，运行时装过的扩展清单不保留。扩展页可以作为标签页打开，`popup` 打开真正的工具栏弹窗并切换过去；弹窗失去焦点即关闭。
+`ipsenav_extension` 的来源包括解压目录、`.zip`、`.crx` 与 32 位 Web Store ID，这套流程面向 Chromium。任意 `http(s)` URL 需要显式 `allowUntrusted:true`。第一次安装会重启当前会话以启用运行时扩展能力，cookie 与 profile 保留，已打开的页面需要重新导航；之后的安装与卸载不重启。已打开的页面需要刷新才会运行 content script。插件进程重启后，运行时装过的扩展清单不保留。扩展页可以作为标签页打开，`popup` 打开真正的工具栏弹窗并切换过去；弹窗失去焦点即关闭。Firefox 不能直接安装 Chrome CRX 或 Web Store ID；其原生 WebExtension 通过核心 `extensions.install` 使用本地已签名 XPI 或未打包目录，不套用插件的 `chrome-extension://` 扩展页流程。需要此工具管理扩展时改用 Chromium 后端。
 
 ## 设置
 
@@ -107,18 +138,19 @@ Bing 查询使用 `+` 分隔空格，结果从页面 `textContent` 读取，`lim
 | 设置 | 说明 |
 |---|---|
 | 核心目录 | 覆盖核心解析顺序的第一项。留空时依次取 `IPSENAV_DSH_REPO`、随插件安装的 `ipsenav-browser-core`；填写后以该值作为核心目录 |
-| 默认 Profile | 留空时取 `IPSENAV_DSH_PROFILE` 或 `work` |
+| 默认 Profile | 只选 profile 名字，不改存储位置；留空时取 `IPSENAV_DSH_PROFILE` 或 `work` |
 | 截图与录屏目录 | 留空时取 `IPSENAV_DSH_MEDIA_DIR` 或系统临时目录下的 `ipsenav-dsh` |
 | 动作超时 | 10–600 秒，默认 180 |
-| 加载插件时打开浏览器 | 默认关闭；开启后保存设置或加载插件时立即打开会话 |
+| 首次调用后预打开浏览器 | 默认关闭；开启后等第一次工具调用确定会话工作区，再在后台打开会话 |
 
 ## 已知限制
 
 - 同一时刻只维护一个浏览器会话，同一 profile 同时只能被一个进程占用，冲突返回 `PROFILE_BUSY`。Ipsenav 的 RPC 逐条串行处理，`ipsenav_act` 执行期间其他 Ipsenav 工具排队。
 - 浏览器崩溃或被杀导致的 `SESSION_LOST` 不会自动重放动作。先通过 `ipsenav_session {action:"status"}` 确认状态，再决定是否重发。活动标签被外部关掉时返回 `TARGET_GONE` 并尝试切到其他标签。
+- Firefox 后端支持主要浏览与自动化路径、原子双击、内置登录窗口与 Cookie 往返，以及在打开会话后经核心安装本地 Firefox WebExtension。触摸需要宿主设置 `IPSENAV_FIREFOX_TOUCH=1` 后重开插件运行时，且触点固定为 5；不能在会话中动态切换。仍不支持显式输入法组合、可信 HTML5 拖放、Chrome CRX 与 Web Store 扩展、`navigator.webdriver=false`；封闭 shadow root 不能枚举，跨源 iframe 应切换到子 frame 后操作。替代方案与分档见核心 README 的 Firefox 后端一节。
 - 跨域 iframe，即 OOPIF，可能不在 `frame.list` 中，顶层观察也看不到其中的控件。此时通过视口截图测量坐标，再用 `ipsenav_act {op:"click",point:[x,y]}`；布局变化会使坐标失效。
 - 浏览器级快捷键、原生右键菜单、地址栏与 side panel 真面板不在可操作范围。扩展工具栏弹窗一次只有一个，关闭后旧 target id 失效。
-- `ipsenav-browser` skill 的正文在插件启动时读取，修改后需要重载插件或重启 DSH。skill 注册失败不影响工具本身。
+- `ipsenav` skill 的正文在插件启动时读取，修改后需要重载插件或重启 DSH。`ipsenav_manual` 每次调用读取随包 `manual/ipsenav.md`；手册文件缺失时只有该工具报 `MANUAL_UNAVAILABLE`，不影响浏览器工具。
 - 浏览器仿真减少部分可观测差异，不保证通过人机验证、不被识别或保持匿名。
 
 ## 安全声明
@@ -126,8 +158,8 @@ Bing 查询使用 `+` 分隔空格，结果从页面 `textContent` 读取，`lim
 插件以当前用户身份在 DSH 中运行，能启动核心进程、驱动 Chromium、安装扩展、保存登录态，也能让模型读写网页、上传调用方指定的本机文件并把截图和录屏写入本地。它不是沙箱。工具返回的页面文本、截图和脚本输出会进入 DSH 会话，并交给该会话使用的模型服务。
 
 - 设置页的「核心目录」是当作可执行代码来源使用的，插件会启动其中的 `src/cli.js serve`。该目录只能指向可信的 `ipsenav-browser-core` 副本。
-- 默认 profile 跨会话保存 cookie、localStorage、IndexedDB 和扩展数据。登录后的 profile 可以直接访问已登录站点。
-- 页面脚本、工作区 `.ipsenav/` 脚本和安装的扩展都可能是第三方代码。扩展拥有 Chrome 授予的权限；`allowUntrusted` 接受任意 HTTP 与 HTTPS 来源。`ipsenav_act` 的 `upload` 会读取调用方指定的本机文件并送入页面，下载与媒体工具会把结果写入本地。
+- Profile 跨会话保存 cookie、localStorage、IndexedDB 和扩展数据，登录后的 profile 可以直接访问已登录站点。工作区被同步、提交、打包或共享时，其中的登录态可能一起泄漏；`IPSENAV_PROFILE_HOME` 或 `profileHome` 可把 profile 放到受控位置，运行态目录应排除在版本控制之外。
+- 页面脚本、工作区 `.ipsenav/` 脚本和安装的扩展都可能是第三方代码。扩展拥有对应 Chromium 或 Firefox 授予的权限；`allowUntrusted` 接受任意 HTTP 与 HTTPS 来源。`ipsenav_act` 的 `upload` 会读取调用方指定的本机文件并送入页面，下载与媒体工具会把结果写入本地。
 - 插件没有额外的遥测或统计上报。浏览器访问的站点、核心下载 Chromium 与按 Web Store ID 查询扩展的请求，以及配置模型后的页面摘要，分别发往对应的站点或模型服务。
 - 索引站的摘要和自动评分不是安全审计。当前没有第三方安全审计，插件按原样提供，不附带担保。GPL-3.0-or-later 是许可证，不是安全承诺。
 
@@ -139,7 +171,7 @@ npm test
 npm pack --dry-run
 ```
 
-`market/` 是本仓库自己的 DSH 插件索引。CI 在每次 push 与 pull request 时运行测试和打包清单。版本、核心依赖范围与发版顺序见[插件发布文档](../docs/17-dsh-plugin-release.md)。
+`market/` 是本仓库自己的 DSH 插件索引。CI 在每次 push 与 pull request 时运行测试和打包清单。核心包先发布，随后更新本仓库的依赖范围与锁文件，再发布插件并刷新 `market/index.json`。版本与用户可见变化见[插件变更记录](https://github.com/42ans/dsh-plugin-ipsenav-browser/blob/main/CHANGELOG.md)。
 
 ## 许可证
 

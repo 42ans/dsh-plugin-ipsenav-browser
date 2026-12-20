@@ -4,11 +4,13 @@
  * Copyright (C) 2026 42ANS WORKSHOP
  * SPDX-License-Identifier: GPL-3.0-or-later
  *
- * 十三个面向模型的工具，全部通过 `node src/cli.js serve` 的 stdio NDJSON JSON-RPC 驱动：
+ * 十四个面向模型的工具：`ipsenav_manual` 读取随包说明书，其余十三个通过
+ * `node src/cli.js serve` 的 stdio NDJSON JSON-RPC 驱动：
  *   ipsenav_webfetch / ipsenav_search / ipsenav_script                ← 网页获取与复用脚本
  *   ipsenav_state / ipsenav_devtools / ipsenav_observe / ipsenav_screenshot / ipsenav_record
  *   ipsenav_act / ipsenav_extract / ipsenav_session / ipsenav_extension / ipsenav_login
- * 另有一个随包 skill（`ipsenav-browser`）：工具描述只留路由信息，使用手册按需加载。
+ * 每次浏览器工具调用都把核心的 IPSENAV_HOME 指向当前工作区；说明书由系统提示
+ * 告知入口，模型再调用 ipsenav_manual 按章节读取，工具描述只留路由信息。
  *
  * 设计约束（第一版）：
  * - 一个插件进程一个浏览器会话，首次调用时惰性 open，之后复用；
@@ -44,9 +46,10 @@ import {
 } from './scripts.js'
 import { createSearch } from './search.js'
 import { actFailureMessage, sessionRecoveredBeforeStep } from './act-result.js'
+import { loadManual, outlineManual, readManual } from './manual.js'
 
 export const name = 'ipsenav-browser'
-export const inject = ['tools']
+export const inject = ['tools', 'systemPrompt']
 
 /**
  * 设置页保存的字段。空字符串表示「跟随自动检测或环境变量」，
@@ -57,7 +60,7 @@ export const Config = z.object({
   profile: z.string().default('work').volatile().description('默认浏览器 Profile 名称。登录态与扩展数据保存在这个 Profile 里。'),
   mediaDir: z.string().default('').volatile().description('截图与录屏的保存目录。留空时使用 IPSENAV_DSH_MEDIA_DIR 或系统临时目录下的 ipsenav-dsh。'),
   actTimeoutSeconds: z.natural().min(10).max(600).default(180).volatile().description('单次 ipsenav_act 的超时时间，单位秒，默认 180。'),
-  openOnStart: z.boolean().default(false).volatile().description('插件加载后预先打开浏览器会话；默认关闭，首次调用工具时再打开。'),
+    openOnStart: z.boolean().default(false).volatile().description('开启后，首次工具调用确定工作区，再在后台预先打开浏览器会话；默认关闭。'),
 })
 
 const DEFAULT_PROFILE = 'work'
@@ -121,14 +124,23 @@ function resolveOpenOnStart(config) {
   return fieldValue(config.openOnStart) === true
 }
 
-/** 随包携带的 LLM 使用手册；注册成 skill，按需加载，不占每次调用的上下文。 */
-const SKILL_NAME = 'ipsenav-browser'
-const SKILL_DIR = fileURLToPath(new URL('./skills/ipsenav-browser/', import.meta.url))
+/** `ipsenav` 是显式调用入口；完整手册位于 manual/，由 ipsenav_manual 按章节读取。 */
+const SKILL_NAME = 'ipsenav'
+const SKILL_DIR = fileURLToPath(new URL('./skills/ipsenav/', import.meta.url))
 const SKILL_DESCRIPTION =
-  '网页可能有人机检测、内容要 JS 渲染、需要登录或点击，或者内置 web_fetch / web_search 给了 403、空壳、验证码时，'
-  + '先加载它再用 Ipsenav 的浏览器：ipsenav_webfetch 按 focus 取页面、ipsenav_search 多引擎搜索、'
-  + 'ipsenav_script 跑 / 存工作区脚本、ipsenav_devtools 看控制台 / CSP / 网络失败；'
-  + '另有 focus 只回命中、compact+ref 点击、assert 断言、移动端视口、错误恢复与脚本格式。'
+  '提供使用 Ipsenav 浏览器工具访问和操作网页、观察页面状态、核对结果与排查问题的方法。'
+
+const GUIDANCE_TEXT =
+  '当前会话提供 Ipsenav 浏览器工具，工具名以 `ipsenav_` 开头。'
+  + '适用任务包括网站前端开发、验收与全量测试，可能触发人机验证、需要登录或交互的网站，'
+  + '提交表单、下载文件等改变站点状态的网络操作，内置 web_fetch 或 web_search 返回 403、429、验证码、登录页、空壳或截断内容，'
+  + '以及核对页面显示、截图留证、录屏、检查控制台或网络失败与复用登录状态。'
+  + '只读取公开且无需渲染的文本时不需要启动浏览器。'
+  + '大致流程：`ipsenav_webfetch` 或 `ipsenav_observe` 取得节点和 ref，`ipsenav_act` 执行操作，'
+  + '`ipsenav_extract` 读取数据，`assert` 或 `ipsenav_devtools` 核对结果；`ipsenav_webfetch` 的 `focus` 为必填参数。'
+  + '完整说明书由 `ipsenav_manual` 按章节提供，不占用每次请求的上下文。'
+  + '第一次使用、参数不确定或需要确认配置与 profile 位置时，先获取目录，再读取相关章节。'
+const GUIDANCE_ORDER = 3050
 
 const MAX_TEXT = 60000
 const CALL_TIMEOUT_MS = 60000
@@ -141,7 +153,7 @@ const RESERVED_SCRIPT_NAMES = new Set([
 ])
 
 /** 不当作脚本的运行时文件：核心会往 `.ipsenav/` 里写这些。 */
-const RESERVED_SCRIPT_FILES = new Set(['vault.json', 'ipsenav-login.json', 'state.json', 'lock.json', 'history.json'])
+const RESERVED_SCRIPT_FILES = new Set(['config.json', 'vault.json', 'ipsenav-login.json', 'state.json', 'lock.json', 'history.json'])
 
 /** 递归找脚本时跳过的目录：核心运行态（profiles / extensions / tmp / downloads）。 */
 const SCRIPT_SKIP_DIRS = new Set(['profiles', 'extensions', 'tmp', 'downloads', 'node_modules', '.git'])
@@ -273,6 +285,8 @@ function mediaPath(dir, kind, extension) {
 
 function createRpc(repo) {
   let child = null
+  /** 核心进程的 IPSENAV_HOME；启动前由当前 DSH 工作区设置。 */
+  let home = null
   let nextId = 1
   let stderrTail = ''
   const pending = new Map()
@@ -307,11 +321,18 @@ function createRpc(repo) {
   function start() {
     if (child) return child
     if (!repo) throw coreMissingError()
+    if (!home) {
+      throw Object.assign(
+        new Error('还没有确定当前会话的工作区目录，无法启动 Ipsenav 核心'),
+        { code: 'WORKSPACE_UNKNOWN' },
+      )
+    }
+    const env = { ...process.env, IPSENAV_HOME: home }
     const proc = spawn(process.execPath, [path.join(repo, 'src', 'cli.js'), 'serve'], {
       cwd: repo,
       stdio: ['pipe', 'pipe', 'pipe'],
       windowsHide: true,
-      env: process.env,
+      env,
     })
     child = proc
     stderrTail = ''
@@ -384,7 +405,12 @@ function createRpc(repo) {
     }
   }
 
-  return { call, stop }
+  /** 切换下一次启动使用的 IPSENAV_HOME；已有子进程必须先由运行时 stop。 */
+  function setHome(next) {
+    home = next
+  }
+
+  return { call, stop, setHome }
 }
 
 /* ------------------------------------------------------------------ *
@@ -399,6 +425,8 @@ function createRuntime(options) {
   let opening = null
   /** 未提交的登录窗口：{ loginId, profile }。 */
   let login = null
+  /** 当前核心进程使用的 DSH 工作区；首次工具调用前为 null。 */
+  let workspaceHome = null
 
   /**
    * 扩展支持：运行时安装要求会话在启动时带 `extensionRuntime`（启动参数
@@ -449,12 +477,47 @@ function createRuntime(options) {
     return result.sessionId
   }
 
-  /** 设置里启用「预打开」时，在后台先开会话；失败只记日志，等第一次工具调用再报。 */
-  function warmup() {
-    if (disposed) return Promise.resolve()
+  /** 工作区已知时，在后台先开会话；失败只记日志，等第一次工具调用再报。 */
+  async function warmupNow() {
+    if (disposed) return
     return ensureSession().catch((error) => {
       console.error(`[dsh-plugin-ipsenav-browser] 预打开浏览器失败: ${error?.message ?? error}`)
     })
+  }
+
+  /**
+   * 设置里启用「预打开」时调用。尚不知道会话工作区时不启动，
+   * 等第一次工具调用确定工作区后再开始。
+   */
+  function warmup() {
+    if (disposed || !workspaceHome) return Promise.resolve()
+    return warmupNow()
+  }
+
+  /**
+   * 让核心的 IPSENAV_HOME 跟随当前 DSH 会话工作区。
+   *
+   * 核心在启动时读取主目录，因此换了工作区只能重启 serve：旧会话和未提交的登录
+   * 窗口随 shutdown 关闭，下次调用按新工作区的 config.json 重新开会话。
+   */
+  async function prepareWorkspace(exec) {
+    const next = workspaceOf(exec)
+    if (!next) {
+      throw Object.assign(
+        new Error('拿不到当前会话的工作区目录；浏览器状态与 profile 需要按工作区定位（DSH 会话会带 cwd）'),
+        { code: 'WORKSPACE_UNKNOWN' },
+      )
+    }
+    if (next === workspaceHome) return
+    if (opening) await opening.catch(() => {})
+    if (workspaceHome !== null) {
+      sessionId = null
+      login = null
+      await rpc.stop()
+    }
+    workspaceHome = next
+    rpc.setHome(next)
+    if (options.openOnStart) void warmupNow()
   }
 
   async function closeSession() {
@@ -788,7 +851,7 @@ function createRuntime(options) {
       return {
         ...result,
         surface: 'window',
-        hint: '登录窗口已经打开（无痕、关闭即删）。请用户在那个窗口里完成登录并回复；'
+        hint: '登录窗口已经打开（临时 profile、关闭即删；Chromium 为无痕上下文，Firefox 使用一次性 profile）。请用户在那个窗口里完成登录并回复；'
           + '然后调用 ipsenav_login {action:"commit"} 复制登录态并关窗。',
       }
     }
@@ -893,7 +956,7 @@ function createRuntime(options) {
         errors,
         hint: scripts.length === 0
           ? '还没有脚本。用 ipsenav_script {action:"save", name:"my-flow", definition:{description, params, steps, extract}} 存一个；'
-            + 'steps 是 ipsenav_act 的动作原语，字符串里可以用 {{param}} / {{param:enc}} / {{param:plus}}（空格编码成 +，供 Bing 查询参数）。格式见 skill ipsenav-browser。'
+            + 'steps 是 ipsenav_act 的动作原语，字符串里可以用 {{param}} / {{param:enc}} / {{param:plus}}（空格编码成 +，供 Bing 查询参数）。格式见 ipsenav_manual。'
           : `工作区里有 ${scripts.length} 个脚本；ipsenav_script {action:"run", name:"…", params:{…}} 直接跑。`,
       }
     }
@@ -989,9 +1052,33 @@ function createRuntime(options) {
     })
   }
 
+  /** 静态说明书：不需要浏览器、会话或工作区，参数错误时列出可用的章节。 */
+  function manualAction(args = {}) {
+    let manual
+    try {
+      manual = loadManual()
+    } catch (error) {
+      throw Object.assign(
+        new Error(`读取随包说明书失败：${error?.message ?? error}`),
+        { code: 'MANUAL_UNAVAILABLE' },
+      )
+    }
+    const section = typeof args.section === 'string' ? args.section.trim().toLowerCase() : ''
+    if (!section) return outlineManual(manual)
+    const found = readManual(manual, section)
+    if (!found) {
+      const available = manual.sections.map((item) => item.id).join(', ')
+      throw invalid(`没有手册章节 ${section}；可用章节：${available}`)
+    }
+    return found
+  }
+
+  /** 十三个浏览器工具的公共入口：先让 IPSENAV_HOME 跟随本次调用的工作区。 */
+  const browserTool = (definition) => tool({ ...definition, prepare: prepareWorkspace })
+
   function toolList() {
     return [
-      tool({
+      browserTool({
         name: 'ipsenav_webfetch',
         description:
           'Open an http(s) URL in the real browser and return only the nodes matching `focus` — the browser equivalent of web_fetch. '
@@ -999,7 +1086,7 @@ function createRuntime(options) {
           + 'Use it instead of web_fetch when the page may be JS-rendered, human-verified, rate-limited or login-walled, '
           + 'or when web_fetch already returned 403, an empty shell, a cookie wall or obviously incomplete text. '
           + 'The browser session is reused, so later calls are cheap. Whole-page text: ipsenav_extract {mode:"text"}; '
-          + 'clicking/filling: ipsenav_act. Playbook: skill "ipsenav-browser".',
+          + 'clicking/filling: ipsenav_act. Manual: ipsenav_manual.',
         parameters: {
           type: 'object',
           required: ['url', 'focus'],
@@ -1023,7 +1110,7 @@ function createRuntime(options) {
         timeoutMs: 90000,
       }),
 
-      tool({
+      browserTool({
         name: 'ipsenav_search',
         description:
           'Search the web through a real browser and return title / url / snippet. '
@@ -1032,7 +1119,7 @@ function createRuntime(options) {
           + 'bing and chinaso are the most reachable from mainland China; brave / duckduckgo / ecosia / google may be blocked, '
           + 'redirected, or captcha-walled there — pass an explicit engine only when the user asks for it. '
           + 'Use it when web_search is blocked, empty, or you need what a browser sees. '
-          + 'Then open a result with ipsenav_webfetch. Playbook: skill "ipsenav-browser".',
+          + 'Then open a result with ipsenav_webfetch. Manual: ipsenav_manual.',
         parameters: {
           type: 'object',
           required: ['query'],
@@ -1050,7 +1137,7 @@ function createRuntime(options) {
         timeoutMs: 120000,
       }),
 
-      tool({
+      browserTool({
         name: 'ipsenav_script',
         description:
           'Saved browser scripts in this workspace\'s `.ipsenav/` directory (files `*.ipsenav` / `*.json`). '
@@ -1058,7 +1145,7 @@ function createRuntime(options) {
           + 'A script is JSON `{description, params, steps, extract?}`: `steps` are ipsenav_act primitives, and any string may use '
           + '`{{param}}`, `{{param:enc}}` (URL-encoded), or `{{param:plus}}` (spaces as `+`, for Bing query strings). '
           + 'Use a script when the same multi-step flow repeats — one call instead of many, '
-          + 'and the next session can read it too. Format and examples: skill "ipsenav-browser".',
+          + 'and the next session can read it too. Format and examples: ipsenav_manual.',
         parameters: {
           type: 'object',
           required: ['action'],
@@ -1087,7 +1174,7 @@ function createRuntime(options) {
         timeoutMs: options.actTimeoutMs,
       }),
 
-      tool({
+      browserTool({
         name: 'ipsenav_state',
         description:
           'Read the Ipsenav browser session state: current URL, tabs, loading, dialogs and downloads. '
@@ -1098,7 +1185,7 @@ function createRuntime(options) {
         timeoutMs: CALL_TIMEOUT_MS,
       }),
 
-      tool({
+      browserTool({
         name: 'ipsenav_devtools',
         description:
           'The DevTools side of the page for a model: console entries, uncaught page errors, browser-level log entries '
@@ -1126,7 +1213,7 @@ function createRuntime(options) {
         timeoutMs: CALL_TIMEOUT_MS,
       }),
 
-      tool({
+      browserTool({
         name: 'ipsenav_observe',
         description:
           'Observe the current page; returns node refs for ipsenav_act. '
@@ -1138,7 +1225,7 @@ function createRuntime(options) {
           + '`outline` (default) is a page map (sections + ≤20 nodes); `cursor` pages; `semantic` is the full viewport (≤200 nodes/20KB); '
           + '`brief` asks a model; `ocr` / `thumb` / `region` are visual. '
           + 'Refs belong to the latest snapshot; any act invalidates them. Use `limit` / `maxChars` to cap output. '
-          + 'Read text/tables with ipsenav_extract. Full playbook: skill "ipsenav-browser".',
+          + 'Read text/tables with ipsenav_extract. Manual: ipsenav_manual.',
         parameters: {
           type: 'object',
           properties: {
@@ -1171,7 +1258,7 @@ function createRuntime(options) {
         timeoutMs: CALL_TIMEOUT_MS,
       }),
 
-      tool({
+      browserTool({
         name: 'ipsenav_screenshot',
         description:
           'Capture the current page or one element to an image file; returns the path, format and pixel size. '
@@ -1204,7 +1291,7 @@ function createRuntime(options) {
         timeoutMs: CALL_TIMEOUT_MS,
       }),
 
-      tool({
+      browserTool({
         name: 'ipsenav_record',
         description:
           'Record the page as a .webm video. `start` begins a recording (default 10 fps; auto-stops at maxMs); '
@@ -1234,7 +1321,7 @@ function createRuntime(options) {
         timeoutMs: CALL_TIMEOUT_MS,
       }),
 
-      tool({
+      browserTool({
         name: 'ipsenav_act',
         description:
           'Run action steps in one call. Target a control by `ref` from the latest observe: {op:"click",ref:"e12"}. '
@@ -1257,7 +1344,7 @@ function createRuntime(options) {
           + '(localStorage, page globals). Batch independent steps (one round trip); a failing step stops the rest; '
           + 'executed steps are never undone. If a click result carries hint / covered / matches, observe({level:"compact"}) '
           + 'and retry by ref. Extension pages open as tabs with tab.open "chrome-extension://<id>/<page>"; '
-          + 'the toolbar popup uses ipsenav_extension {action:"popup"}. Full playbook: skill "ipsenav-browser".',
+          + 'the toolbar popup uses ipsenav_extension {action:"popup"}. Manual: ipsenav_manual.',
         parameters: {
           type: 'object',
           required: ['steps'],
@@ -1275,7 +1362,7 @@ function createRuntime(options) {
         timeoutMs: options.actTimeoutMs,
       }),
 
-      tool({
+      browserTool({
         name: 'ipsenav_extract',
         description:
           'Extract deterministic data from the current page: form fields (`fields`), a table (`table`), '
@@ -1309,7 +1396,7 @@ function createRuntime(options) {
         timeoutMs: CALL_TIMEOUT_MS,
       }),
 
-      tool({
+      browserTool({
         name: 'ipsenav_session',
         description:
           'Inspect, open or close the Ipsenav browser session. All other tools open it lazily, so this is only needed '
@@ -1332,7 +1419,7 @@ function createRuntime(options) {
         timeoutMs: CALL_TIMEOUT_MS,
       }),
 
-      tool({
+      browserTool({
         name: 'ipsenav_extension',
         description:
           'Install, list, remove or open Chrome extensions in the Ipsenav browser (works on the virtual browser; '
@@ -1372,7 +1459,7 @@ function createRuntime(options) {
         timeoutMs: CALL_TIMEOUT_MS,
       }),
 
-      tool({
+      browserTool({
         name: 'ipsenav_login',
         description:
           'Copy the user\'s real login state into the persistent profile without handling passwords. '
@@ -1399,6 +1486,25 @@ function createRuntime(options) {
         execute: loginAction,
         timeoutMs: CALL_TIMEOUT_MS,
       }),
+
+      tool({
+        name: 'ipsenav_manual',
+        description:
+          'Returns the bundled Ipsenav manual for models. Without `section`, the result is the chapter list; '
+          + 'with a section id, the result is that chapter. `storage` explains profiles, configuration and workspace state; '
+          + '`tools` maps the browser tools; `errors` maps failures to next steps.',
+        parameters: {
+          type: 'object',
+          properties: {
+            section: {
+              type: 'string',
+              description: 'Chapter id from the outline, e.g. "start", "tools", "storage". Absent for the chapter list.',
+            },
+          },
+        },
+        execute: manualAction,
+        timeoutMs: 5000,
+      }),
     ]
   }
 
@@ -1417,7 +1523,7 @@ function createRuntime(options) {
  * ------------------------------------------------------------------ */
 
 /** 组一个原始 ToolDefinition：注册表只校验 output.schema 与 timeoutMs。 */
-function tool({ name, description, parameters, execute, timeoutMs }) {
+function tool({ name, description, parameters, execute, timeoutMs, prepare }) {
   return {
     name,
     description,
@@ -1428,6 +1534,7 @@ function tool({ name, description, parameters, execute, timeoutMs }) {
     },
     execute: async (args, exec) => {
       try {
+        if (prepare) await prepare(exec)
         return await execute(args ?? {}, exec)
       } catch (error) {
         throw toolError(error)
@@ -1474,6 +1581,17 @@ function scriptNotFound(name, scripts) {
 /* ------------------------------------------------------------------ *
  * 插件入口
  * ------------------------------------------------------------------ */
+
+/** 把工具可用性和适用场景放进每次组装都会读取的系统提示，不依赖 skill 目录来发现工具。 */
+function registerGuidance(ctx) {
+  ctx.systemPrompt.section({
+    name: 'tool:ipsenav',
+    order: GUIDANCE_ORDER,
+    text: GUIDANCE_TEXT,
+    interpolate: false,
+    retirement: 'Ipsenav 浏览器工具已不再可用，相关指引不再适用。',
+  })
+}
 
 /** 把使用手册注册成 skill：工具描述只留路由信息，细节按需加载。 */
 function registerSkill(ctx) {
@@ -1525,6 +1643,7 @@ export function apply(ctx, config) {
       + '请在插件设置页检查核心目录，本机未安装时先装 core。',
     )
   }
+  registerGuidance(ctx)
   registerSkill(ctx)
 
   let runtime = null

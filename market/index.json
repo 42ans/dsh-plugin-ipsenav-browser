@@ -5,8 +5,8 @@
     "zh": "Ipsenav"
   },
   "description": {
-    "en": "Browser automation plugins from 42ANS Workshop: a real Chrome driven by DSH, with faithful fingerprint emulation and human-like input.",
-    "zh": "42ANS Workshop 发布的浏览器自动化插件：让 DSH 操作真实 Chrome，指纹仿真、拟人输入。"
+    "en": "Browser automation plugins from 42ANS Workshop: drive real Chromium or Firefox through DSH, with human-like input and persistent profiles.",
+    "zh": "42ANS Workshop 发布的浏览器自动化插件：让 DSH 操作真实 Chromium 或 Firefox，支持拟人输入与持久登录态。"
   },
   "metadata": {
     "categories": {
@@ -26,8 +26,8 @@
         "zh": "Ipsenav 浏览器"
       },
       "description": {
-        "en": "Drives a real Chrome from DSH: observe, click, fill, screenshot, record, use extensions and keep logins. Faithful fingerprint emulation and human-like input and timing.",
-        "zh": "让 DSH 操作真实 Chrome：观察、点击、填表、截图、录屏、扩展与持久登录态。指纹仿真，输入与时序拟人。"
+        "en": "Drives real Chromium or Firefox from DSH: observe, click, fill, screenshot, record, use extensions and keep logins, with human-like input and timing.",
+        "zh": "让 DSH 操作真实 Chromium 或 Firefox：观察、点击、填表、截图、录屏、扩展与持久登录态，输入与时序拟人。"
       },
       "icon": "icons/ipsenav.svg",
       "author": "42ANS WORKSHOP",
@@ -40,6 +40,8 @@
         "keywords": [
           "browser",
           "chrome",
+          "chromium",
+          "firefox",
           "automation",
           "screenshot",
           "recording",
