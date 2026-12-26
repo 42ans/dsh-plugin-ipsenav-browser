@@ -6,7 +6,7 @@
 
 插件不含 CDP、输入、截图或 profile 实现，依赖独立仓库发布的 [`ipsenav-browser-core`](https://github.com/42ans/Ipsenav-browser)。核心也可以脱离插件，直接通过 CLI 或 stdio JSON-RPC 使用。
 
-> 当前版本为 `0.13.0`，已于 2026-12-20 发布到 npm；npm 最新版与源码一致。下文的 `0.13.0` 安装与更新命令对应当前发布。
+> npm 最新版为 `0.13.0`，已于 2026-12-20 发布。当前源码为待发布的 `0.13.1`，加入多个 DSH 会话同时使用 Ipsenav 时的运行时隔离；下文的 `0.13.0` 安装与更新命令对应当前公开发布。
 
 ## 为什么选择 Ipsenav 浏览器
 
@@ -95,11 +95,11 @@ Ipsenav 的核心包是 `ipsenav-browser-core`，DSH 插件是另一个仓库的
 
 ### 工作区、配置与 Profile
 
-每次浏览器工具调用开始前，插件把传给核心子进程的 `IPSENAV_HOME` 设为当前 DSH 会话的工作区目录；宿主自己的 `IPSENAV_HOME` 不会覆盖这个值。核心据此把状态放在 `<工作区>/.ipsenav/`：首次使用即创建 `config.json`，默认 `profileHome` 是 `<工作区>/.ipsenav/profiles`。`ipsenav_manual` 只读随包手册，不使用工作区或浏览器状态。
+每个 DSH 会话有独立的核心进程、浏览器会话与登录窗口。每次浏览器工具调用开始前，插件把传给该会话核心的 `IPSENAV_HOME` 设为当前 DSH 会话的工作区目录；宿主自己的 `IPSENAV_HOME` 不会覆盖这个值。核心据此把状态放在 `<工作区>/.ipsenav/`：首次使用即创建 `config.json`，默认 `profileHome` 是 `<工作区>/.ipsenav/profiles`。`ipsenav_manual` 只读随包手册，不使用工作区或浏览器状态。
 
 Profile 根按 `IPSENAV_PROFILE_HOME` 环境变量、`config.json` 的 `profileHome`、默认 `<工作区>/.ipsenav/profiles` 的顺序确定。环境变量由启动插件的宿主进程提供，传给核心后优先级最高；config 中的相对路径按生效主目录解析。设置页的默认 Profile 与 `ipsenav_session` 只选名字，不改存储根。主目录的 `.ipsenav` 不可读写时，核心依次退化到包根与系统临时目录下的 `.ipsenav`；`ipsenav doctor` 会显示实际位置。完整规则见[核心 README](https://github.com/42ans/Ipsenav-browser#主目录配置与-profile)。
 
-工作区变化时插件会关闭旧的 serve、浏览器会话与未提交的登录窗口，再按新工作区启动。更改 `config.json` 或环境变量后，需要让插件运行时或核心重启才会重新读取。profile 文件不会随配置自动迁移。
+同一 DSH 会话内工作区变化时，插件只关闭该会话旧的 serve、浏览器会话与未提交的登录窗口，再按新工作区启动；其他 DSH 会话继续运行。DSH 释放会话时，插件也释放该会话自己的核心与浏览器。更改 `config.json` 或环境变量后，需要让对应插件运行时或核心重启才会重新读取。profile 文件不会随配置自动迁移。
 
 浏览器后端由 `.ipsenav/config.json` 的 `browser_mode` 或宿主环境变量 `IPSENAV_BROWSER_MODE` 选择，环境变量优先。取值为 `system-chrome`、`chromium`、`system-firefox` 与 `firefox`；未设置时沿用核心既有自动顺序。Linux x64 上，`system-chrome` 与 `system-firefox` 在系统浏览器不可用时分别回退到固定版本 Chromium 与固定版本 Firefox，`chromium` 与 `firefox` 不回退；固定版本 Firefox 由核心的 `ipsenav up --firefox` 下载并解包官方归档与 geckodriver，解包动作不改变模式。Windows、macOS 与 Linux arm64 的 `system-firefox` 与 `firefox` 会直接报 `CONTAINER_ERROR`，不查找、不下载、不解压也不启动 Firefox，且不会回退 Chromium；即使系统装有 Firefox 或设置 `IPSENAV_FIREFOX`、`IPSENAV_GECKODRIVER` 也无法绕过。配置示例与完整规则见核心 README 的“浏览器模式”一节和插件手册的 `storage` 章节。
 
@@ -147,7 +147,7 @@ Bing 查询使用 `+` 分隔空格，结果从页面 `textContent` 读取，`lim
 
 ## 已知限制
 
-- 同一时刻只维护一个浏览器会话，同一 profile 同时只能被一个进程占用，冲突返回 `PROFILE_BUSY`。Ipsenav 的 RPC 逐条串行处理，`ipsenav_act` 执行期间其他 Ipsenav 工具排队。
+- 每个 DSH 会话同一时刻只维护一个浏览器会话，不同 DSH 会话各自使用独立核心，可并行走不同的工作区。命名 Profile 的目录仍独占：同一目录的同名 Profile 同时只能被一个进程占用，冲突返回 `PROFILE_BUSY`，不影响已持有者；可给冲突会话调用 `ipsenav_session {action:"open", profile:"<另一个名字>"}` 换名。Ipsenav 的 RPC 在每个核心内逐条串行处理，同一 DSH 会话里 `ipsenav_act` 执行期间其他 Ipsenav 工具排队，其他 DSH 会话不受阻塞。
 - 浏览器崩溃或被杀导致的 `SESSION_LOST` 不会自动重放动作。先通过 `ipsenav_session {action:"status"}` 确认状态，再决定是否重发。活动标签被外部关掉时返回 `TARGET_GONE` 并尝试切到其他标签。
 - Firefox 后端当前只在 Linux x64 可用，Windows 与其他平台选择 Firefox 模式会报错，不下载也不启动。Linux x64 上的 Firefox 后端支持主要浏览与自动化路径、原子双击、内置登录窗口与 Cookie 往返，以及在打开会话后经核心安装本地 Firefox WebExtension。触摸需要宿主设置 `IPSENAV_FIREFOX_TOUCH=1` 后重开插件运行时，且触点固定为 5；不能在会话中动态切换。仍不支持显式输入法组合、可信 HTML5 拖放、Chrome CRX 与 Web Store 扩展、`navigator.webdriver=false`；封闭 shadow root 不能枚举，跨源 iframe 应切换到子 frame 后操作。替代方案与分档见核心 README 的 Firefox 后端一节。
 - 跨域 iframe，即 OOPIF，可能不在 `frame.list` 中，顶层观察也看不到其中的控件。此时通过视口截图测量坐标，再用 `ipsenav_act {op:"click",point:[x,y]}`；布局变化会使坐标失效。

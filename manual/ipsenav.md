@@ -66,6 +66,8 @@
 
 - 环境变量示例为 `IPSENAV_BROWSER_MODE=firefox`，由启动插件的宿主进程提供并传给核心，仅 Linux x64 可用。固定版本 Firefox 由 `ipsenav up --firefox` 在 Linux x64 下载并解包官方归档与 geckodriver，解包动作不改变浏览器模式。Windows、macOS 与 Linux arm64 选择 `system-firefox` 或 `firefox` 时直接报 `CONTAINER_ERROR`，不查找、不下载、不解包也不启动 Firefox，并且不会回退 Chromium；即使安装了系统 Firefox 或设置 `IPSENAV_FIREFOX`、`IPSENAV_GECKODRIVER` 也无法绕过。`chromium` 与 `firefox` 缺少固定运行时报 `CONTAINER_ERROR`；非法取值报 `CONFIG_INVALID`，不会静默回退到另一个后端。
 - 浏览器模式在核心进程启动时读取，修改 `config.json` 或环境变量后需要重启插件运行时或核心才会生效。Linux x64 上 Firefox 的命名 profile 位于 `<当前工作区>/.ipsenav/profiles/.firefox/<名字>/`，与 Chromium profile 目录隔离。模式与运行时的配置由用户完成，模型不自行改写；Windows 与其他平台继续使用 Chromium 模式。
+- 每个 DSH 会话持有独立的核心进程、浏览器会话与登录窗口。不同 DSH 会话可并行使用 Ipsenav，不会互相关闭或共用标签页；同一 DSH 会话切换工作区时只重启该会话自己的核心。
+- 命名 Profile 仍按实际 Profile 目录独占：两个 DSH 会话使用相同的 Profile 目录与名字时，后打开者收到 `PROFILE_BUSY`，已持有者不受影响。遇到该错误时，为其中一个会话通过 `ipsenav_session {action:"open", profile:"<另一个名字>"}` 切换名字，或让用户的 `profileHome` 指向不同根目录；不要并发重试同一个名字。
 - 环境变量由用户或宿主设置，工具参数不改写它。切换 profile 名字通过 `ipsenav_session {action:"open", profile:"…"}` 完成。存储位置与预期不符时，模型告知用户；`config.json` 的修改与 profile 目录的迁移由用户完成。
 - `ipsenav_script` 扫描同一工作区的 `.ipsenav/`。`config.json`、`vault.json`、`ipsenav-login.json` 等运行时文件不是脚本。登录态、profile 与 config 不属于可共享的可复用流程。
 - 核心在当前主目录的 `.ipsenav` 不可读写时退化到包根 `.ipsenav`，包根也不可用时退化到系统临时目录 `.ipsenav`。该情况属于运行环境异常，模型据实告知用户。
@@ -167,6 +169,7 @@ observe({ focus: { all: [{ role: "button" }, { not: { text: "取消" } }] } })
 | `TIMEOUT` | `waitFor` 条件未出现 | 检查条件，改用 `networkIdle` 或更长的 `timeout` |
 | `DIALOG_BLOCKING` | 原生 alert 或 confirm 阻塞 | 第一步使用 `{op:"dialog",accept:true}` 处理 |
 | `NO_SESSION` 或 `POPUP_MISSING` | 会话或扩展弹窗不存在 | 先 `ipsenav_session {action:"open"}`，或重新打开 `popup` |
+| `PROFILE_BUSY` | 同一个命名 Profile 正被其他会话或进程占用 | 不重试同一 Profile；在需要并行的会话中通过 `ipsenav_session {action:"open", profile:"…"}` 换一个名字，或等占用者关闭 |
 | 验证码或风控页 | 站点阻止自动化访问 | 不硬刷；如实告知用户，或通过 `ipsenav_login` 由用户亲自完成 |
 | `SEARCH_UNAVAILABLE` | 所有尝试均无结果，信息中含各引擎原因 | 按原因更换 `engine`，或直接用 `ipsenav_webfetch` 打开结果页 |
 | `SCRIPT_NOT_FOUND` 或 `SCRIPT_PARAM_MISSING` | 脚本名或参数不正确 | `ipsenav_script {action:"list"}` 查看可用脚本，补齐缺失参数 |

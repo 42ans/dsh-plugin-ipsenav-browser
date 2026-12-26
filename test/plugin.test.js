@@ -121,6 +121,8 @@ test('manual：章节可枚举、可单独读取，storage 覆盖主目录与 pr
   assert.equal(storage.id, 'storage')
   assert.match(storage.content, /IPSENAV_HOME/)
   assert.match(storage.content, /当前 DSH 会话的工作区目录/)
+  assert.match(storage.content, /每个 DSH 会话持有独立的核心进程/)
+  assert.match(storage.content, /PROFILE_BUSY/)
   assert.match(storage.content, /config\.json/)
   assert.match(storage.content, /profileHome/)
   assert.match(storage.content, /IPSENAV_PROFILE_HOME/)
@@ -334,6 +336,134 @@ test('工具调用自动把 IPSENAV_HOME 设为会话工作区，换工作区会
     await new Promise((resolve) => setTimeout(resolve, 400))
     if (previous.home === undefined) delete process.env.IPSENAV_HOME
     else process.env.IPSENAV_HOME = previous.home
+    if (previous.log === undefined) delete process.env.IPSENAV_TEST_FAKE_LOG
+    else process.env.IPSENAV_TEST_FAKE_LOG = previous.log
+    await rm(root, { recursive: true, force: true, maxRetries: 5 }).catch(() => {})
+  }
+})
+
+test('不同 DSH 会话各自使用独立核心，互不停机，会话释放只关闭自己的核心', { skip, timeout: 30000 }, async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), 'ipsenav-plugin-sessions-'))
+  const repo = path.join(root, 'fake-core')
+  const workspaceA = path.join(root, 'workspace-a')
+  const workspaceB = path.join(root, 'workspace-b')
+  const workspaceBusy = path.join(root, 'workspace-busy')
+  const mediaDir = path.join(root, 'media')
+  const logFile = path.join(root, 'events.ndjson')
+  await mkdir(path.join(repo, 'src'), { recursive: true })
+  await mkdir(workspaceA, { recursive: true })
+  await mkdir(workspaceB, { recursive: true })
+  await mkdir(workspaceBusy, { recursive: true })
+  const fakeCore = [
+    "import { appendFileSync } from 'node:fs'",
+    "import readline from 'node:readline'",
+    'const log = process.env.IPSENAV_TEST_FAKE_LOG',
+    'const home = process.env.IPSENAV_HOME ?? null',
+    'const pid = process.pid',
+    "const record = (event) => appendFileSync(log, JSON.stringify({ event, home, pid }) + '\\n')",
+    "record('start')",
+    'const rl = readline.createInterface({ input: process.stdin, crlfDelay: Infinity })',
+    "rl.on('line', (line) => {",
+    '  const msg = JSON.parse(line)',
+    '  const reply = (result) => process.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: msg.id, result }) + "\\n")',
+    "  if (msg.method === 'session.open') return reply({ sessionId: 'fake-session-' + pid })",
+    "  if (msg.method === 'state' && home?.endsWith('busy')) return process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id: msg.id, error: { code: -32000, message: 'profile \\\"work\\\" 正被占用', data: { code: 'PROFILE_BUSY' } } }) + '\\n')",
+    "  if (msg.method === 'state') return reply({ alive: true, pid, url: 'data:text/html,fake', tabs: [{ active: true, url: 'data:text/html,fake', title: 'fake' }] })",
+    "  if (msg.method === 'act') {",
+    '    const result = { ok: true, executed: msg.params.steps.length, pid, steps: msg.params.steps.map((step, index) => ({ index, op: step.op, ok: true })) }',
+    "    if (msg.params.steps.some((step) => step.op === 'navigate')) return setTimeout(() => reply(result), 600)",
+    '    return reply(result)',
+    '  }',
+    "  if (msg.method === 'shutdown') {",
+    "    record('shutdown')",
+    '    reply({ closed: true })',
+    '    rl.close()',
+    '    setTimeout(() => process.exit(0), 10)',
+    '    return',
+    '  }',
+    '  reply({ ok: true })',
+    '})',
+  ].join('\n')
+  await writeFile(path.join(repo, 'src', 'cli.js'), fakeCore, 'utf8')
+
+  const previous = { log: process.env.IPSENAV_TEST_FAKE_LOG }
+  process.env.IPSENAV_TEST_FAKE_LOG = logFile
+  const tools = new Map()
+  const listeners = new Map()
+  let cleanup = null
+  const ctx = {
+    inject(names, callback) {
+      if (names.includes('skills')) callback({ skills: { register() {} } })
+    },
+    effect(callback) {
+      cleanup = callback()
+    },
+    on(name, listener) {
+      listeners.set(name, [...(listeners.get(name) ?? []), listener])
+      return () => listeners.set(name, (listeners.get(name) ?? []).filter((item) => item !== listener))
+    },
+    systemPrompt: { section: () => () => {} },
+    tools: {
+      register(definition) {
+        tools.set(definition.name, definition)
+        return () => tools.delete(definition.name)
+      },
+    },
+  }
+  const values = { repo, profile: 'work', mediaDir, actTimeoutSeconds: 30, openOnStart: false }
+  const config = Object.fromEntries(FIELDS.map((key) => [key, { get: () => values[key] }]))
+  const execFor = (cwd, sessionId) => ({ agent: { session: { id: sessionId, header: { cwd } } } })
+  const readEvents = async () => {
+    try {
+      const text = (await readFile(logFile, 'utf8')).trim()
+      return text ? text.split(/\r?\n/).map((line) => JSON.parse(line)) : []
+    } catch (error) {
+      if (error?.code === 'ENOENT') return []
+      throw error
+    }
+  }
+  const waitFor = async (predicate, label) => {
+    for (let i = 0; i < 200; i += 1) {
+      if (await predicate()) return
+      await new Promise((resolve) => setTimeout(resolve, 25))
+    }
+    throw new Error(`等待超时：${label}`)
+  }
+  plugin.apply(ctx, config)
+  try {
+    // A 的导航故意比 B 的调用慢。旧实现由所有会话共用同一个运行时；B 换工作区会
+    // 关掉 A 的 serve，A 随即收到 CLI_EXITED。独立运行时下两个调用都应成功。
+    const pendingA = tools.get('ipsenav_act').execute(
+      { steps: [{ op: 'navigate', url: 'data:text/html,a' }] },
+      execFor(workspaceA, 'session-a'),
+    )
+    await waitFor(async () => (await readEvents()).filter((event) => event.event === 'start').length === 1, 'A 启动')
+    const resultB = await tools.get('ipsenav_state').execute({}, execFor(workspaceB, 'session-b'))
+    const resultA = await pendingA
+
+    assert.equal(resultA.ok, true)
+    assert.equal(resultB.alive, true)
+    assert.notEqual(resultA.pid, resultB.pid, '两个 DSH 会话必须由不同的核心进程服务')
+    const starts = (await readEvents()).filter((event) => event.event === 'start')
+    assert.deepEqual(starts.map((event) => event.home).sort(), [workspaceA, workspaceB].sort())
+
+    // DSH 会为关闭的会话发出 session/disposed；只释放该会话自己的核心进程。
+    for (const listener of listeners.get('session/disposed') ?? []) listener({ id: 'session-a' })
+    await waitFor(async () => (await readEvents()).some((event) => event.event === 'shutdown' && event.pid === resultA.pid), 'A 收尾')
+    assert.equal(
+      (await readEvents()).some((event) => event.event === 'shutdown' && event.pid === resultB.pid),
+      false,
+      '关闭 A 不能停掉 B 的核心',
+    )
+    const stillB = await tools.get('ipsenav_state').execute({}, execFor(workspaceB, 'session-b'))
+    assert.equal(stillB.pid, resultB.pid)
+    await assert.rejects(
+      () => tools.get('ipsenav_state').execute({}, execFor(workspaceBusy, 'session-busy')),
+      /\[PROFILE_BUSY\].*ipsenav_session \{action:"open", profile:"<另一个名字>"\}/,
+    )
+  } finally {
+    cleanup?.()
+    await new Promise((resolve) => setTimeout(resolve, 500))
     if (previous.log === undefined) delete process.env.IPSENAV_TEST_FAKE_LOG
     else process.env.IPSENAV_TEST_FAKE_LOG = previous.log
     await rm(root, { recursive: true, force: true, maxRetries: 5 }).catch(() => {})

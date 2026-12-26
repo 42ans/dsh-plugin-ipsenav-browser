@@ -1510,9 +1510,31 @@ function createRuntime(options) {
     ]
   }
 
+  const actions = {
+    ipsenav_webfetch: webfetch,
+    ipsenav_search: search,
+    ipsenav_script: scriptAction,
+    ipsenav_state: state,
+    ipsenav_devtools: devtools,
+    ipsenav_observe: observe,
+    ipsenav_screenshot: screenshot,
+    ipsenav_record: record,
+    ipsenav_act: act,
+    ipsenav_extract: extract,
+    ipsenav_session: sessionAction,
+    ipsenav_extension: extensionAction,
+    ipsenav_login: loginAction,
+  }
+
   return {
     tools: toolList,
     warmup,
+    prepare: prepareWorkspace,
+    run: (name, args, exec) => {
+      const action = actions[name]
+      if (!action) throw Object.assign(new Error(`未知 Ipsenav 工具: ${name}`), { code: 'UNKNOWN_TOOL' })
+      return action(args, exec)
+    },
     dispose: async () => {
       disposed = true
       await rpc.stop()
@@ -1560,8 +1582,11 @@ function asText(value) {
 
 /** RPC 错误带上稳定 code，模型据此决定下一步；不吞掉原始消息。 */
 function toolError(error) {
-  const message = error?.message ?? String(error)
   const code = typeof error?.code === 'string' ? error.code : null
+  let message = error?.message ?? String(error)
+  if (code === 'PROFILE_BUSY' && !message.includes('ipsenav_session')) {
+    message += ' 当前 DSH 会话可调用 ipsenav_session {action:"open", profile:"<另一个名字>"} 切换到其他命名 Profile；并发的 DSH 会话不能同时占用同一个命名 Profile。'
+  }
   if (!code || message.startsWith(`[${code}]`)) return new Error(message)
   return new Error(`[${code}] ${message}`)
 }
@@ -1627,6 +1652,55 @@ function registerSkill(ctx) {
   })
 }
 
+function sessionRuntimeKey(id) {
+  return typeof id === 'string' && id ? `session:${id}` : 'session:default'
+}
+
+/** 工具调用所属的 DSH 会话；缺少会话身份时退回单运行时，保持旧的换工作区重启行为。 */
+function sessionKeyOf(exec) {
+  return sessionRuntimeKey(exec?.agent?.session?.id ?? exec?.agent?.sessionId)
+}
+
+/**
+ * 每个 DSH 会话持有自己的核心进程、浏览器与 Profile 会话。
+ * 工作区只属于该会话；一个会话切换工作区或关闭，不得停掉其他会话正在进行的调用。
+ */
+function createSessionHub(options) {
+  const runtimes = new Map()
+  let disposed = false
+
+  function forExec(exec) {
+    if (disposed) {
+      throw Object.assign(new Error('Ipsenav 插件运行时已卸载，请重试'), { code: 'RUNTIME_DISPOSED' })
+    }
+    const key = sessionKeyOf(exec)
+    let runtime = runtimes.get(key)
+    if (!runtime) {
+      runtime = createRuntime(options)
+      runtimes.set(key, runtime)
+    }
+    return runtime
+  }
+
+  async function disposeSession(id) {
+    const key = sessionRuntimeKey(id)
+    const runtime = runtimes.get(key)
+    if (!runtime) return
+    runtimes.delete(key)
+    await runtime.dispose()
+  }
+
+  async function dispose() {
+    if (disposed) return
+    disposed = true
+    const all = [...runtimes.values()]
+    runtimes.clear()
+    await Promise.allSettled(all.map((runtime) => runtime.dispose()))
+  }
+
+  return { forExec, disposeSession, dispose }
+}
+
 export function apply(ctx, config) {
   config = config ?? {}
   const options = () => ({
@@ -1648,29 +1722,50 @@ export function apply(ctx, config) {
   registerGuidance(ctx)
   registerSkill(ctx)
 
-  let runtime = null
+  let hub = null
   let disposers = []
   let closed = false
   /** 串行化多次 volatile 保存，避免旧会话还没关完就开新会话撞 PROFILE_BUSY。 */
   let rebuilding = Promise.resolve()
 
-  const register = (created) => {
-    runtime = created
-    disposers = created.tools().map((definition) => ctx.tools.register(definition))
-    if (resolveOpenOnStart(config)) void created.warmup()
+  const definitionsFor = (activeHub, runtimeOptions) => {
+    // 工具注册表只需要一份定义；实际执行按调用所属的 DSH 会话分发到各自运行时。
+    const template = createRuntime(runtimeOptions)
+    return template.tools().map((definition) => {
+      if (definition.name === 'ipsenav_manual') return definition
+      return {
+        ...definition,
+        execute: async (args, exec) => {
+          try {
+            const runtime = activeHub.forExec(exec)
+            await runtime.prepare(exec)
+            return await runtime.run(definition.name, args ?? {}, exec)
+          } catch (error) {
+            throw toolError(error)
+          }
+        },
+      }
+    })
+  }
+
+  const register = () => {
+    const runtimeOptions = options()
+    const created = createSessionHub(runtimeOptions)
+    hub = created
+    disposers = definitionsFor(created, runtimeOptions).map((definition) => ctx.tools.register(definition))
   }
 
   const rebuild = () => {
     rebuilding = rebuilding.then(async () => {
-      const previous = runtime
+      const previous = hub
       const oldDisposers = disposers
-      runtime = null
+      hub = null
       disposers = []
       for (const dispose of oldDisposers) dispose()
-      // 先让旧 runtime 发 shutdown、关掉浏览器会话，再按新配置建新的。
+      // 先让旧 hub 发 shutdown、关掉各会话的浏览器，再按新配置建新的。
       await previous?.dispose()
       if (closed) return
-      register(createRuntime(options()))
+      register()
     }).catch((error) => {
       console.error(`[dsh-plugin-ipsenav-browser] 应用新设置失败: ${error?.message ?? error}`)
     })
@@ -1678,17 +1773,27 @@ export function apply(ctx, config) {
   }
 
   ctx.effect(() => {
-    register(createRuntime(options()))
+    register()
     // 所有设置字段都是 volatile：保存只更新运行中的引用，不重挂插件。
-    // 仓库 / Profile / 媒体目录 / 超时变化时重建运行时，旧浏览器会话随即关闭。
+    // 仓库 / Profile / 媒体目录 / 超时变化时重建 hub，旧浏览器会话随即关闭。
     const off = ctx.on('loader/volatile-update', () => { void rebuild() })
+    // DSH 会话释放时只关掉它自己的核心和浏览器；其他会话继续运行。
+    const offDisposed = ctx.on('session/disposed', (session) => {
+      const id = session?.id
+      const activeHub = hub
+      if (!activeHub || typeof id !== 'string' || !id) return
+      void activeHub.disposeSession(id).catch((error) => {
+        console.error(`[dsh-plugin-ipsenav-browser] 关闭已释放会话的运行时失败: ${error?.message ?? error}`)
+      })
+    })
     return () => {
       closed = true
       off()
+      offDisposed()
       void rebuilding.then(async () => {
-        const current = runtime
+        const current = hub
         const currentDisposers = disposers
-        runtime = null
+        hub = null
         disposers = []
         for (const dispose of currentDisposers) dispose()
         await current?.dispose()
