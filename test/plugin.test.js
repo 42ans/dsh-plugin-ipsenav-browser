@@ -61,7 +61,7 @@ test('可发布：不设 private、声明 engines.dsh，依赖范围对齐锁定
 
   assert.equal(manifest.private, undefined, 'private 会让 npm publish 与 DSH 索引都跳过它')
   assert.ok(manifest.engines?.dsh, '没有 engines.dsh 时 DSH 只能退回检查 @deepseek-ai/dsh* peer')
-  assert.equal(manifest.engines.dsh, '^0.3.0-rc.3', '接受 DSH 0.3.0-rc.3 与 0.3.x，不接受 0.4')
+  assert.equal(manifest.engines.dsh, '^0.4.0-rc.1', '接受 DSH 0.4.0-rc.1 与 0.4.x，不接受 0.3 或 0.5')
   assert.ok(manifest.engines?.node)
   // 跨仓库升级 core 时，package.json 与 lock 必须一起更新；CI 的 npm ci 还会再核对一次。
   assert.ok(coreVersion, '锁文件里必须有 ipsenav-browser-core')

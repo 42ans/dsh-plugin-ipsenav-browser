@@ -4,6 +4,8 @@
 >
 > 项目状态更新：2026-12-20 已发布 `ipsenav-browser-core@0.24.0` 与 `dsh-plugin-ipsenav-browser@0.13.0` 到 npm。下文页面字段仍是 2026-12-18 的核查快照；项目版本、工具数量与依赖范围已按实际发布的 0.13.0 更新。外部页面是否随后刷新不在本次快照内。
 >
+> 2026-12-29：插件 `main` 开始准备待发布的 `0.14.0`，适配 DSH `0.4.0-rc.1`；尚未发布。本文件仍记录已公开发布的 0.13.0，没有把待发布版本当作公开事实。
+>
 > 本文件只记录可复核的事实错误，不推断索引站的主观动机。核心与插件的对象、版本和仓库边界，以两个仓库的清单与源码为准。
 
 ## 基准：两个仓库、两个包
@@ -23,7 +25,7 @@
 可复核的清单与源码：
 
 - 核心 [`package.json`](https://github.com/42ans/Ipsenav-browser/blob/main/package.json) 的 `name` 是 `ipsenav-browser-core`，没有 `dsh` 字段。
-- 插件 [`package.json`](package.json) 的 `name` 是 `dsh-plugin-ipsenav-browser`，版本 `0.13.0`，`dsh.bundle.patch` 为 `./cordis.patch.yml`。
+- 已发布 `0.13.0` 的插件 [`package.json`](https://github.com/42ans/dsh-plugin-ipsenav-browser/blob/dsh-plugin-ipsenav-browser@0.13.0/package.json) 的 `name` 是 `dsh-plugin-ipsenav-browser`，版本 `0.13.0`，`dsh.bundle.patch` 为 `./cordis.patch.yml`。
 - 插件 [`index.js`](index.js) 的 `toolList` 注册 `ipsenav_manual`、`ipsenav_webfetch`、`ipsenav_search`、`ipsenav_script`、`ipsenav_state`、`ipsenav_devtools`、`ipsenav_observe`、`ipsenav_screenshot`、`ipsenav_record`、`ipsenav_act`、`ipsenav_extract`、`ipsenav_session`、`ipsenav_extension`、`ipsenav_login`，共 14 个。核查时的未发布中间状态还没有 `ipsenav_manual`，已发布的 `0.12.0` 为 13 个。
 - 已发布的插件 `0.13.0` 声明依赖 `ipsenav-browser-core: ^0.24.0`；2026-12-18 核查时本地源码仍依赖 `^0.23.0`，当时已发布的 `0.12.0` 也依赖 `^0.23.0`。核心是插件依赖的浏览器引擎，插件是另一个仓库发布的 DSH 适配层。
 
