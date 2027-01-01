@@ -10,9 +10,9 @@
 
 ## 为什么选择 Ipsenav 浏览器
 
-真实的网站并不总是一段可以直接下载的正文。页面可能要先点击、滚动、填写表单或登录，甚至经过无感的人机验证。Ipsenav 浏览器为 DeepSeek Harness 接入真实浏览器，补上的正是操作真实网页的能力：AI 可以打开需要登录或操作后才出现的内容，填写表单、提交任务，并确认结果是否符合预期。默认使用 Chromium；Linux x64 上需要验证 Firefox 页面行为或使用 Firefox 原生扩展时，可以通过 `browser_mode` 切换后端，其他平台暂时只能使用 Chromium。
+有些网站的内容要点击、滚动、填表或登录后才出现，也可能经过人机验证。Ipsenav 浏览器通过真实 Chromium 打开页面、执行这些操作并返回可核对的结果，包括页面文本、截图、录屏以及控制台与网络错误计数。它适用于网站前端开发、验收、自动化测试，以及需要登录或交互才能完成的网页任务。
 
-对希望把网页任务交给 AI 的用户，Ipsenav 浏览器是一个值得安装的选择。一套工具覆盖读取、操作和验证；系统提示只注入入口和大致用法，完整说明书由模型按任务调用 `ipsenav_manual` 读取。
+默认后端是 Chromium；在 Linux x64 上需要验证 Firefox 页面行为或使用 Firefox 原生扩展时，可以通过 `browser_mode` 切换后端，其他平台暂时只能使用 Chromium。一次工具调用可以串联多个步骤并带断言；系统提示只注入入口和大致用法，完整说明书由模型按任务调用 `ipsenav_manual` 读取。
 
 ## 安装
 
@@ -44,7 +44,7 @@ dsh plugin --profile <profile> add dsh-plugin-ipsenav-browser@0.13.0
 
 插件 0.13.0 要求 DSH `^0.3.0-rc.3`。仍在使用 DSH 0.2.x 的 profile 需要把 DSH 升级到 0.3.x 后再安装本版本。安装 `0.13.0` 会一并取得 `ipsenav-browser-core@^0.24.0`，不需要单独更新核心；独立使用核心包时用 `npm install -g ipsenav-browser-core@latest` 更新。插件设置字段名保持不变，已有设置继续生效。
 
-当前待发布源码 `0.14.0` 要求 DSH `^0.4.0-rc.1` 与 Node 22+；仍在使用 DSH 0.3.x 的 profile 需要先升级 DSH。它继续依赖 `ipsenav-browser-core@^0.24.0`，设置字段、状态目录与 Profile 位置不变；共享 profile 浏览器与状态注入需要核心 `0.24.1` 或更高版本，核心 `0.24.0` 下仍按旧的每 DSH 会话独立浏览器运行。核心 `0.24.1` 尚未发布，发布顺序仍是核心先行。`0.14.0` 发布后使用精确版本更新：
+当前待发布源码 `0.14.0` 要求 DSH `^0.4.0-rc.1` 与 Node 22+；仍在使用 DSH 0.3.x 的 profile 需要先升级 DSH。当前清单仍依赖 `ipsenav-browser-core@^0.24.0`，核心 `0.24.0` 下插件按旧的每 DSH 会话独立浏览器运行；正式发布前会把依赖范围与锁文件对齐到已发布的 `0.24.1`，使从 `0.13.0` 更新插件的用户一并取得共享 profile 主机。设置字段、状态目录与 Profile 位置不变。核心 `0.24.1` 尚未发布，发布顺序仍是核心先行。`0.14.0` 发布后使用精确版本更新：
 
 ```sh
 dsh plugin --profile <profile> add dsh-plugin-ipsenav-browser@0.14.0
@@ -105,7 +105,7 @@ Ipsenav 的核心包是 `ipsenav-browser-core`，DSH 插件是另一个仓库的
 
 Profile 根按 `IPSENAV_PROFILE_HOME` 环境变量、`config.json` 的 `profileHome`、默认 `<工作区>/.ipsenav/profiles` 的顺序确定。环境变量由启动插件的宿主进程提供，传给核心后优先级最高；config 中的相对路径按生效主目录解析。设置页的默认 Profile 与 `ipsenav_session` 只选名字，不改存储根。主目录的 `.ipsenav` 不可读写时，核心依次退化到包根与系统临时目录下的 `.ipsenav`；`ipsenav doctor` 会显示实际位置。完整规则见[核心 README](https://github.com/42ans/Ipsenav-browser#主目录配置与-profile)。
 
-同一 DSH 会话内工作区变化时，插件只关闭该会话旧的 serve 与未提交的登录窗口，再按新工作区启动；命名 profile 的浏览器由核心的 profile 主机持有，链接断开不会影响其他会话。DSH 释放会话时，插件解除该会话的链接并释放自己的 serve，浏览器留待空闲超时或其他会话继续使用。同一 Profile 根上的多个 DSH 会话链接同名 profile 时共享同一个浏览器、标签页、cookie 与登录态；不同工作区的默认 Profile 根不同，需要共享时把 `profileHome` 或 `IPSENAV_PROFILE_HOME` 指向同一目录。工具调用由主机按到达顺序串行执行，结果带 `revision`，`ipsenav_act` 可传 `expectRevision` 检测其他会话的改动；其他会话写入后旧 `ref` 失效。更改 `config.json` 或环境变量后，需要让对应插件运行时或核心重启才会重新读取。profile 文件不会随配置自动迁移。
+同一 DSH 会话内工作区变化时，插件只关闭该会话旧的 serve 与未提交的登录窗口，再按新工作区启动；命名 profile 的浏览器由核心的 profile 主机持有，链接断开不会影响其他会话。DSH 释放会话时，插件解除该会话的链接并释放自己的 serve，浏览器留到空闲超时后关闭，默认 5 分钟，可用 `IPSENAV_PROFILE_IDLE_MS` 调整，或由其他链接会话继续使用。同一 Profile 根上的多个 DSH 会话链接同名 profile 时共享同一个浏览器、标签页、cookie 与登录态；不同工作区的默认 Profile 根不同，需要共享时把 `profileHome` 或 `IPSENAV_PROFILE_HOME` 指向同一目录。工具调用由主机按到达顺序串行执行，结果带 `revision`，`ipsenav_act` 可传 `expectRevision` 检测其他会话的改动；其他会话写入后旧 `ref` 失效。更改 `config.json` 或环境变量后，需要让对应插件运行时或核心重启才会重新读取。profile 文件不会随配置自动迁移。
 
 浏览器后端由 `.ipsenav/config.json` 的 `browser_mode` 或宿主环境变量 `IPSENAV_BROWSER_MODE` 选择，环境变量优先。取值为 `system-chrome`、`chromium`、`system-firefox` 与 `firefox`；未设置时沿用核心既有自动顺序。Linux x64 上，`system-chrome` 与 `system-firefox` 在系统浏览器不可用时分别回退到固定版本 Chromium 与固定版本 Firefox，`chromium` 与 `firefox` 不回退；固定版本 Firefox 由核心的 `ipsenav up --firefox` 下载并解包官方归档与 geckodriver，解包动作不改变模式。Windows、macOS 与 Linux arm64 的 `system-firefox` 与 `firefox` 会直接报 `CONTAINER_ERROR`，不查找、不下载、不解压也不启动 Firefox，且不会回退 Chromium；即使系统装有 Firefox 或设置 `IPSENAV_FIREFOX`、`IPSENAV_GECKODRIVER` 也无法绕过。配置示例与完整规则见核心 README 的“浏览器模式”一节和插件手册的 `storage` 章节。
 
