@@ -44,7 +44,7 @@ dsh plugin --profile <profile> add dsh-plugin-ipsenav-browser@0.13.0
 
 插件 0.13.0 要求 DSH `^0.3.0-rc.3`。仍在使用 DSH 0.2.x 的 profile 需要把 DSH 升级到 0.3.x 后再安装本版本。安装 `0.13.0` 会一并取得 `ipsenav-browser-core@^0.24.0`，不需要单独更新核心；独立使用核心包时用 `npm install -g ipsenav-browser-core@latest` 更新。插件设置字段名保持不变，已有设置继续生效。
 
-当前待发布源码 `0.14.0` 要求 DSH `^0.4.0-rc.1` 与 Node 22+；仍在使用 DSH 0.3.x 的 profile 需要先升级 DSH。当前清单仍依赖 `ipsenav-browser-core@^0.24.0`，核心 `0.24.0` 下插件按旧的每 DSH 会话独立浏览器运行；正式发布前会把依赖范围与锁文件对齐到已发布的 `0.24.1`，使从 `0.13.0` 更新插件的用户一并取得共享 profile 主机。设置字段、状态目录与 Profile 位置不变。核心 `0.24.1` 尚未发布，发布顺序仍是核心先行。`0.14.0` 发布后使用精确版本更新：
+当前待发布源码 `0.14.0` 要求 DSH `^0.4.0-rc.1` 与 Node 22+；仍在使用 DSH 0.3.x 的 profile 需要先升级 DSH。升级 DSH 后已安装的插件 `0.13.0` 会因 `engines.dsh` 不再匹配而停止加载，随后安装 `0.14.0` 即可恢复；设置、状态目录与命名 Profile 位置不变，不需要迁移。当前清单仍依赖 `ipsenav-browser-core@^0.24.0`，核心 `0.24.0` 下插件按旧的每 DSH 会话独立浏览器运行；正式发布前会把依赖范围与锁文件对齐到已发布的 `0.24.1`，使从 `0.13.0` 更新插件的用户一并取得共享 profile 主机。核心 `0.24.1` 尚未发布，发布顺序仍是核心先行。`0.14.0` 发布后使用精确版本更新：
 
 ```sh
 dsh plugin --profile <profile> add dsh-plugin-ipsenav-browser@0.14.0
