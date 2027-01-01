@@ -6,7 +6,7 @@
 
 插件不含 CDP、输入、截图或 profile 实现，依赖独立仓库发布的 [`ipsenav-browser-core`](https://github.com/42ans/Ipsenav-browser)。核心也可以脱离插件，直接通过 CLI 或 stdio JSON-RPC 使用。
 
-> npm 最新版为 `0.13.0`，已于 2026-12-20 发布。当前源码为待发布的 `0.14.0`，适配 DSH `0.4.0-rc.1`，并包含多个 DSH 会话同时使用 Ipsenav 时的运行时隔离；下文的 `0.13.0` 安装与更新命令对应当前公开发布。
+> npm 最新版为 `0.13.0`，已于 2026-12-20 发布。当前源码为待发布的 `0.14.0`，适配 DSH `0.4.0-rc.1`，并包含多个 DSH 会话共享同一 profile 浏览器、链接状态注入与运行时隔离；下文的 `0.13.0` 安装与更新命令对应当前公开发布。
 
 ## 为什么选择 Ipsenav 浏览器
 
@@ -44,7 +44,7 @@ dsh plugin --profile <profile> add dsh-plugin-ipsenav-browser@0.13.0
 
 插件 0.13.0 要求 DSH `^0.3.0-rc.3`。仍在使用 DSH 0.2.x 的 profile 需要把 DSH 升级到 0.3.x 后再安装本版本。安装 `0.13.0` 会一并取得 `ipsenav-browser-core@^0.24.0`，不需要单独更新核心；独立使用核心包时用 `npm install -g ipsenav-browser-core@latest` 更新。插件设置字段名保持不变，已有设置继续生效。
 
-当前待发布源码 `0.14.0` 要求 DSH `^0.4.0-rc.1` 与 Node 22+；仍在使用 DSH 0.3.x 的 profile 需要先升级 DSH。它继续依赖 `ipsenav-browser-core@^0.24.0`，设置字段、状态目录与 Profile 位置不变。`0.14.0` 发布后使用精确版本更新：
+当前待发布源码 `0.14.0` 要求 DSH `^0.4.0-rc.1` 与 Node 22+；仍在使用 DSH 0.3.x 的 profile 需要先升级 DSH。它继续依赖 `ipsenav-browser-core@^0.24.0`，设置字段、状态目录与 Profile 位置不变；共享 profile 浏览器与状态注入需要核心 `0.24.1` 或更高版本，核心 `0.24.0` 下仍按旧的每 DSH 会话独立浏览器运行。核心 `0.24.1` 尚未发布，发布顺序仍是核心先行。`0.14.0` 发布后使用精确版本更新：
 
 ```sh
 dsh plugin --profile <profile> add dsh-plugin-ipsenav-browser@0.14.0
@@ -60,7 +60,7 @@ dsh plugin --profile <profile> add dsh-plugin-ipsenav-browser@0.14.0
 
 插件的系统提示节 `tool:ipsenav` 告知模型有 `ipsenav_*` 浏览器工具、适用任务和大致流程：先用 `ipsenav_webfetch` 或 `ipsenav_observe` 取得节点与 `ref`，用 `ipsenav_act` 操作，用 `ipsenav_extract` 读取，用断言或 `ipsenav_devtools` 核对。适用任务包括网站前端开发、验收与全量测试，可能触发人机验证、需要登录或交互的网站，提交表单、下载文件等改变站点状态的操作，内置网页工具返回 403、429、验证码、登录页、空壳或截断内容，以及需要截图、录屏、检查控制台或网络失败时。
 
-同一系统提示节告知模型可以调用 `ipsenav_manual` 查询说明书。模型不带参数调用时只得到章节目录，再按任务读取 `storage`、`focus`、`errors` 等具体章节；工具描述只保留路由信息。手册包含检索优先的观察、填表与键盘、脚本格式、错误恢复、登录边界，以及工作区、配置与 profile 的存储规则。
+同一系统提示节告知模型可以调用 `ipsenav_manual` 查询说明书。模型不带参数调用时只得到章节目录，再按任务读取 `storage`、`focus`、`errors` 等具体章节；工具描述只保留路由信息。手册包含检索优先的观察、填表与键盘、脚本格式、错误恢复、登录边界，以及工作区、配置与 profile 的存储规则。已链接的会话还会收到分段注入的 `ipsenav:profile` 上下文：当前 profile、浏览器与页面状态、同一 profile 的其他链接会话短标签、revision 与最近写入摘要；注入只是最近一次刷新的快照，工具结果才是最终状态。
 
 用户显式调用 `ipsenav` skill 时，技能要求本次任务使用 Ipsenav 浏览器工具，不以内置网页工具或其他自动化替代，并引导模型先读取手册。skill 本身不再复制完整手册。
 
@@ -101,11 +101,11 @@ Ipsenav 的核心包是 `ipsenav-browser-core`，DSH 插件是另一个仓库的
 
 ### 工作区、配置与 Profile
 
-每个 DSH 会话有独立的核心进程、浏览器会话与登录窗口。每次浏览器工具调用开始前，插件把传给该会话核心的 `IPSENAV_HOME` 设为当前 DSH 会话的工作区目录；宿主自己的 `IPSENAV_HOME` 不会覆盖这个值。核心据此把状态放在 `<工作区>/.ipsenav/`：首次使用即创建 `config.json`，默认 `profileHome` 是 `<工作区>/.ipsenav/profiles`。`ipsenav_manual` 只读随包手册，不使用工作区或浏览器状态。
+每个 DSH 会话有独立的核心进程与工作区链接。每次浏览器工具调用开始前，插件把传给该会话核心的 `IPSENAV_HOME` 设为当前 DSH 会话的工作区目录；宿主自己的 `IPSENAV_HOME` 不会覆盖这个值。核心据此把状态放在 `<工作区>/.ipsenav/`：首次使用即创建 `config.json`，默认 `profileHome` 是 `<工作区>/.ipsenav/profiles`。`ipsenav_manual` 只读随包手册，不使用工作区或浏览器状态。
 
 Profile 根按 `IPSENAV_PROFILE_HOME` 环境变量、`config.json` 的 `profileHome`、默认 `<工作区>/.ipsenav/profiles` 的顺序确定。环境变量由启动插件的宿主进程提供，传给核心后优先级最高；config 中的相对路径按生效主目录解析。设置页的默认 Profile 与 `ipsenav_session` 只选名字，不改存储根。主目录的 `.ipsenav` 不可读写时，核心依次退化到包根与系统临时目录下的 `.ipsenav`；`ipsenav doctor` 会显示实际位置。完整规则见[核心 README](https://github.com/42ans/Ipsenav-browser#主目录配置与-profile)。
 
-同一 DSH 会话内工作区变化时，插件只关闭该会话旧的 serve、浏览器会话与未提交的登录窗口，再按新工作区启动；其他 DSH 会话继续运行。DSH 释放会话时，插件也释放该会话自己的核心与浏览器。更改 `config.json` 或环境变量后，需要让对应插件运行时或核心重启才会重新读取。profile 文件不会随配置自动迁移。
+同一 DSH 会话内工作区变化时，插件只关闭该会话旧的 serve 与未提交的登录窗口，再按新工作区启动；命名 profile 的浏览器由核心的 profile 主机持有，链接断开不会影响其他会话。DSH 释放会话时，插件解除该会话的链接并释放自己的 serve，浏览器留待空闲超时或其他会话继续使用。同一 Profile 根上的多个 DSH 会话链接同名 profile 时共享同一个浏览器、标签页、cookie 与登录态；不同工作区的默认 Profile 根不同，需要共享时把 `profileHome` 或 `IPSENAV_PROFILE_HOME` 指向同一目录。工具调用由主机按到达顺序串行执行，结果带 `revision`，`ipsenav_act` 可传 `expectRevision` 检测其他会话的改动；其他会话写入后旧 `ref` 失效。更改 `config.json` 或环境变量后，需要让对应插件运行时或核心重启才会重新读取。profile 文件不会随配置自动迁移。
 
 浏览器后端由 `.ipsenav/config.json` 的 `browser_mode` 或宿主环境变量 `IPSENAV_BROWSER_MODE` 选择，环境变量优先。取值为 `system-chrome`、`chromium`、`system-firefox` 与 `firefox`；未设置时沿用核心既有自动顺序。Linux x64 上，`system-chrome` 与 `system-firefox` 在系统浏览器不可用时分别回退到固定版本 Chromium 与固定版本 Firefox，`chromium` 与 `firefox` 不回退；固定版本 Firefox 由核心的 `ipsenav up --firefox` 下载并解包官方归档与 geckodriver，解包动作不改变模式。Windows、macOS 与 Linux arm64 的 `system-firefox` 与 `firefox` 会直接报 `CONTAINER_ERROR`，不查找、不下载、不解压也不启动 Firefox，且不会回退 Chromium；即使系统装有 Firefox 或设置 `IPSENAV_FIREFOX`、`IPSENAV_GECKODRIVER` 也无法绕过。配置示例与完整规则见核心 README 的“浏览器模式”一节和插件手册的 `storage` 章节。
 
@@ -133,15 +133,15 @@ Bing 查询使用 `+` 分隔空格，结果从页面 `textContent` 读取，`lim
 
 ### 登录
 
-登录只在用户明确要求时进行。`ipsenav_login {action:"begin"}` 打开一个可见的临时窗口（Chromium 使用无痕上下文；Linux x64 上的 Firefox 后端克隆目标 Firefox profile 到临时目录），用户在窗口中自行登录。Chromium 的 `commit` 读取窗口 cookie 写进持久 profile；Firefox 的 `commit` 关窗后用克隆替换目标，保留目标已有数据、持久 Cookie 与 Partitioned 分区属性，取消则丢弃克隆。session cookie 导入后改为 30 天后过期；Firefox 下非 Secure 的 session Cookie 会转换，Secure 的 session Cookie 因 BiDi 不暴露分区位而跳过并计入 `skippedSecureSession`，不降级成非分区 cookie；仅剩 Secure session Cookie 时 `commit` 报错并保留窗口。Firefox 克隆路径保留目标已有 Cookie，`replace` 不适用。整个过程不读取、不保存用户名和密码；Chromium 不复制 localStorage/IndexedDB，Firefox 克隆则原样保留 profile 数据。Linux 运行环境没有当前用户的图形显示时不能打开登录窗口，应改用核心的 cookie 导入；正常浏览仍可使用私有 Xvfb 或无头模式。
+登录只在用户明确要求时进行。`ipsenav_login {action:"begin"}` 打开一个可见的临时窗口（Chromium 使用无痕上下文；Linux x64 上的 Firefox 后端克隆目标 Firefox profile 到临时目录），用户在窗口中自行登录。Chromium 的 `commit` 读取窗口 cookie 写进持久 profile；目标 profile 的共享浏览器正在运行时直接把 cookie 写入该实例，其他链接会话保留页面。Firefox 的 `commit` 先关闭目标 profile 正在运行的浏览器，再用克隆替换目标，保留目标已有数据、持久 Cookie 与 Partitioned 分区属性，取消则丢弃克隆；同一 profile 的其他会话会丢失当前页面。session cookie 导入后改为 30 天后过期；Firefox 下非 Secure 的 session Cookie 会转换，Secure 的 session Cookie 因 BiDi 不暴露分区位而跳过并计入 `skippedSecureSession`，不降级成非分区 cookie；仅剩 Secure session Cookie 时 `commit` 报错并保留窗口。Firefox 克隆路径保留目标已有 Cookie，`replace` 不适用。整个过程不读取、不保存用户名和密码；Chromium 不复制 localStorage/IndexedDB，Firefox 克隆则原样保留 profile 数据。Linux 运行环境没有当前用户的图形显示时不能打开登录窗口，应改用核心的 cookie 导入；正常浏览仍可使用私有 Xvfb 或无头模式。
 
 ### 扩展
 
-`ipsenav_extension` 的来源包括解压目录、`.zip`、`.crx` 与 32 位 Web Store ID，这套流程面向 Chromium。任意 `http(s)` URL 需要显式 `allowUntrusted:true`。第一次安装会重启当前会话以启用运行时扩展能力，cookie 与 profile 保留，已打开的页面需要重新导航；之后的安装与卸载不重启。已打开的页面需要刷新才会运行 content script。插件进程重启后，运行时装过的扩展清单不保留。扩展页可以作为标签页打开，`popup` 打开真正的工具栏弹窗并切换过去；弹窗失去焦点即关闭。Linux x64 上的 Firefox 后端不能直接安装 Chrome CRX 或 Web Store ID；其原生 WebExtension 通过核心 `extensions.install` 使用本地已签名 XPI 或未打包目录，不套用插件的 `chrome-extension://` 扩展页流程。需要此工具管理扩展时改用 Chromium 后端。
+`ipsenav_extension` 的来源包括解压目录、`.zip`、`.crx` 与 32 位 Web Store ID，这套流程面向 Chromium。任意 `http(s)` URL 需要显式 `allowUntrusted:true`。第一次安装会重开该 profile 的共享浏览器以启用运行时扩展能力，cookie 与 profile 保留，同一 profile 所有链接会话已打开的页面都需要重新导航；核心会恢复主机记录的已安装扩展；之后的安装与卸载不重启。已打开的页面需要刷新才会运行 content script。插件进程或 profile 主机重启后，仅由插件运行时记住的扩展清单不保留。扩展页可以作为标签页打开，`popup` 打开真正的工具栏弹窗并切换过去；弹窗失去焦点即关闭。Linux x64 上的 Firefox 后端不能直接安装 Chrome CRX 或 Web Store ID；其原生 WebExtension 通过核心 `extensions.install` 使用本地已签名 XPI 或未打包目录，不套用插件的 `chrome-extension://` 扩展页流程。需要此工具管理扩展时改用 Chromium 后端。
 
 ## 设置
 
-设置页位于 **Plugins → Ipsenav 浏览器 → 配置**。保存会立即重建插件运行时，并关闭正在使用的浏览器会话；离开页面时未保存的草稿会被丢弃。
+设置页位于 **Plugins → Ipsenav 浏览器 → 配置**。保存会立即重建插件运行时，并解除各会话的链接；处于空闲且没有其他链接的 profile 浏览器会按核心空闲策略关闭；离开页面时未保存的草稿会被丢弃。
 
 | 设置 | 说明 |
 |---|---|
@@ -153,7 +153,7 @@ Bing 查询使用 `+` 分隔空格，结果从页面 `textContent` 读取，`lim
 
 ## 已知限制
 
-- 每个 DSH 会话同一时刻只维护一个浏览器会话，不同 DSH 会话各自使用独立核心，可并行走不同的工作区。命名 Profile 的目录仍独占：同一目录的同名 Profile 同时只能被一个进程占用，冲突返回 `PROFILE_BUSY`，不影响已持有者；可给冲突会话调用 `ipsenav_session {action:"open", profile:"<另一个名字>"}` 换名。Ipsenav 的 RPC 在每个核心内逐条串行处理，同一 DSH 会话里 `ipsenav_act` 执行期间其他 Ipsenav 工具排队，其他 DSH 会话不受阻塞。
+- 每个 DSH 会话同一时刻维护一个链接，不同 DSH 会话可并行走不同工作区。同一 Profile 根上的同名 profile 由核心的 profile 主机持有唯一浏览器，多个会话链接后共享标签页、cookie 与登录态；调用按到达顺序串行执行，同一 profile 上 `ipsenav_act` 的整批步骤不会被其他会话插入，其他 profile 的浏览器继续并行。扩展安装或 `ipsenav_session` 切换 profile 导致浏览器重开时，同一 profile 的其他链接会话也会丢失页面，需要重新导航。`PROFILE_BUSY` 只在浏览器由绕过主机的其他进程持有，或删除仍被链接的 profile 时出现；可调用 `ipsenav_session {action:"open", profile:"<另一个名字>"}` 换名。
 - 浏览器崩溃或被杀导致的 `SESSION_LOST` 不会自动重放动作。先通过 `ipsenav_session {action:"status"}` 确认状态，再决定是否重发。活动标签被外部关掉时返回 `TARGET_GONE` 并尝试切到其他标签。
 - Firefox 后端当前只在 Linux x64 可用，Windows 与其他平台选择 Firefox 模式会报错，不下载也不启动。Linux x64 上的 Firefox 后端支持主要浏览与自动化路径、原子双击、内置登录窗口与 Cookie 往返，以及在打开会话后经核心安装本地 Firefox WebExtension。触摸需要宿主设置 `IPSENAV_FIREFOX_TOUCH=1` 后重开插件运行时，且触点固定为 5；不能在会话中动态切换。仍不支持显式输入法组合、可信 HTML5 拖放、Chrome CRX 与 Web Store 扩展、`navigator.webdriver=false`；封闭 shadow root 不能枚举，跨源 iframe 应切换到子 frame 后操作。替代方案与分档见核心 README 的 Firefox 后端一节。
 - 跨域 iframe，即 OOPIF，可能不在 `frame.list` 中，顶层观察也看不到其中的控件。此时通过视口截图测量坐标，再用 `ipsenav_act {op:"click",point:[x,y]}`；布局变化会使坐标失效。
@@ -165,7 +165,7 @@ Bing 查询使用 `+` 分隔空格，结果从页面 `textContent` 读取，`lim
 
 插件以当前用户身份在 DSH 中运行，能启动核心进程、驱动 Chromium（以及 Linux x64 上的 Firefox）、安装扩展、保存登录态，也能让模型读写网页、上传调用方指定的本机文件并把截图和录屏写入本地。它不是沙箱。工具返回的页面文本、截图和脚本输出会进入 DSH 会话，并交给该会话使用的模型服务。
 
-- 设置页的「核心目录」是当作可执行代码来源使用的，插件会启动其中的 `src/cli.js serve`。该目录只能指向可信的 `ipsenav-browser-core` 副本。
+- 设置页的「核心目录」是当作可执行代码来源使用的，插件会启动其中的 `src/cli.js serve`，并由核心按需唤起 `src/cli.js host` 的 profile 主机。该目录只能指向可信的 `ipsenav-browser-core` 副本；profile 主机通过当前用户的本机 IPC 端点接受同主机的其他客户端链接。
 - Profile 跨会话保存 cookie、localStorage、IndexedDB 和扩展数据，登录后的 profile 可以直接访问已登录站点。工作区被同步、提交、打包或共享时，其中的登录态可能一起泄漏；`IPSENAV_PROFILE_HOME` 或 `profileHome` 可把 profile 放到受控位置，运行态目录应排除在版本控制之外。
 - 页面脚本、工作区 `.ipsenav/` 脚本和安装的扩展都可能是第三方代码。扩展拥有对应 Chromium 或 Firefox 授予的权限；`allowUntrusted` 接受任意 HTTP 与 HTTPS 来源。`ipsenav_act` 的 `upload` 会读取调用方指定的本机文件并送入页面，下载与媒体工具会把结果写入本地。
 - 插件没有额外的遥测或统计上报。浏览器访问的站点、核心下载 Chromium、在 Linux x64 下载 Firefox 与 geckodriver、按 Web Store ID 查询扩展的请求，以及配置模型后的页面摘要，分别发往对应的站点或模型服务。

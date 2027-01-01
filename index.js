@@ -25,6 +25,7 @@
  */
 
 import { spawn } from 'node:child_process'
+import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, unlinkSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import os from 'node:os'
@@ -65,6 +66,17 @@ export const Config = z.object({
 
 const DEFAULT_PROFILE = 'work'
 const CORE_PACKAGE = 'ipsenav-browser-core'
+
+/** DSH 会话的稳定匿名标识：其他会话只能看到短标签，看不到完整会话 id。 */
+function clientIdentityOf(exec) {
+  const raw = exec?.agent?.session?.id ?? exec?.agent?.sessionId
+  const source = typeof raw === 'string' && raw ? raw : 'default'
+  const digest = createHash('sha1').update(source).digest('hex').slice(0, 10)
+  return {
+    clientId: `dsh-${digest}`,
+    clientLabel: raw ? `session-${digest.slice(0, 6)}` : 'session-default',
+  }
+}
 
 const requireFromPlugin = createRequire(import.meta.url)
 
@@ -140,6 +152,8 @@ const GUIDANCE_TEXT =
   + '`ipsenav_extract` 读取数据，`assert` 或 `ipsenav_devtools` 核对结果；`ipsenav_webfetch` 的 `focus` 为必填参数。'
   + '完整说明书由 `ipsenav_manual` 按章节提供，不占用每次请求的上下文。'
   + '第一次使用、参数不确定或需要确认配置与 profile 位置时，先获取目录，再读取相关章节。'
+  + '一个命名 profile 对应核心持有的唯一浏览器，多个 DSH 会话可以同时链接并操作它；'
+  + '链接状态会注入上下文，其他会话写入后旧 ref 失效，模型可重新 observe 或用带 expectRevision 的 ipsenav_act 检测冲突。'
 const GUIDANCE_ORDER = 3050
 
 const MAX_TEXT = 60000
@@ -423,6 +437,12 @@ function createRuntime(options) {
   let profile = options.profile
   let disposed = false
   let opening = null
+  /** 本 DSH 会话在核心 profile 主机上的匿名身份；由第一次工具调用确定。 */
+  let client = null
+  /** 最近一次 `profile.status` 的缓存，供系统提示注入。 */
+  let profileStatus = null
+  let statusRefreshing = false
+  let statusTimer = null
   /** 未提交的登录窗口：{ loginId, profile }。 */
   let login = null
   /** 当前核心进程使用的 DSH 工作区；首次工具调用前为 null。 */
@@ -443,12 +463,52 @@ function createRuntime(options) {
 
   async function openSession() {
     const params = { profile }
+    if (client) {
+      params.clientId = client.clientId
+      params.clientLabel = client.clientLabel
+    }
     if (sessionRuntime || desiredExtensions.length > 0) params.extensionRuntime = true
     if (sessionUntrusted) params.allowUntrustedExtensions = true
     const result = await rpc.call('session.open', params)
     sessionId = result.sessionId
     await reinstallExtensions()
+    startStatusPolling()
+    void refreshProfileStatus()
     return result
+  }
+
+  function startStatusPolling() {
+    if (statusTimer || disposed) return
+    statusTimer = setInterval(() => {
+      void refreshProfileStatus({ refresh: true })
+    }, 5000)
+    statusTimer.unref?.()
+  }
+
+  /**
+   * 刷新共享 profile 的状态，供系统提示注入。旧版本核心没有 profile.status 时
+   * 静默忽略，不影响工具调用。
+   */
+  async function refreshProfileStatus({ refresh = false } = {}) {
+    if (disposed || !workspaceHome || !client || !sessionId) return null
+    if (statusRefreshing) return profileStatus
+    statusRefreshing = true
+    try {
+      const value = await rpc.call('profile.status', {
+        profile,
+        clientId: client.clientId,
+        refresh,
+      })
+      if (value && typeof value === 'object' && typeof value.profile === 'string') {
+        profileStatus = { ...value, fetchedAt: Date.now() }
+      }
+      return profileStatus
+    } catch (error) {
+      if (error?.code === 'CLI_EXITED' || error?.code === 'HOST_DISCONNECTED' || /未知方法/.test(error?.message ?? '')) return null
+      return null
+    } finally {
+      statusRefreshing = false
+    }
   }
 
   /** 会话重开后把之前装过的扩展补回去；失败的跳过并记到 stderr（不阻塞会话）。 */
@@ -508,14 +568,25 @@ function createRuntime(options) {
         { code: 'WORKSPACE_UNKNOWN' },
       )
     }
-    if (next === workspaceHome) return
+    const identity = clientIdentityOf(exec)
+    if (next === workspaceHome) {
+      client = identity
+      return
+    }
     if (opening) await opening.catch(() => {})
     if (workspaceHome !== null) {
       sessionId = null
       login = null
+      profileStatus = null
+      if (statusTimer) {
+        clearInterval(statusTimer)
+        statusTimer = null
+      }
       await rpc.stop()
     }
     workspaceHome = next
+    client = identity
+    profileStatus = null
     rpc.setHome(next)
     if (options.openOnStart) void warmupNow()
   }
@@ -525,14 +596,20 @@ function createRuntime(options) {
     const id = sessionId
     sessionId = null
     const result = await rpc.call('session.close', { sessionId: id })
+    profileStatus = null
     return { ...result, sessionId: null, profile }
   }
 
   /** 服务端不认识这个会话（比如 serve 重启过）：清掉本地缓存，下次调用自动重开。 */
   function forgetIfStale(error) {
-    if (error?.code === 'CLI_EXITED' || /未知会话/.test(error?.message ?? '')) {
+    if (
+      error?.code === 'CLI_EXITED'
+      || error?.code === 'HOST_DISCONNECTED'
+      || /未知会话/.test(error?.message ?? '')
+    ) {
       sessionId = null
       login = null
+      profileStatus = null
       return true
     }
     return false
@@ -541,7 +618,9 @@ function createRuntime(options) {
   async function request(method, params = {}) {
     const id = await ensureSession()
     try {
-      return await rpc.call(method, { ...params, sessionId: id })
+      const result = await rpc.call(method, { ...params, sessionId: id })
+      if (method !== 'profile.status') void refreshProfileStatus()
+      return result
     } catch (error) {
       forgetIfStale(error)
       throw error
@@ -553,7 +632,10 @@ function createRuntime(options) {
     try {
       return await request(method, params)
     } catch (error) {
-      if (error?.code === 'TARGET_GONE' && /当前标签页已关闭/.test(error?.message ?? '')) {
+      const retryable = (error?.code === 'TARGET_GONE' && /当前标签页已关闭/.test(error?.message ?? ''))
+        || error?.code === 'HOST_DISCONNECTED'
+        || /未知会话/.test(error?.message ?? '')
+      if (retryable) {
         return request(method, params)
       }
       throw error
@@ -579,6 +661,39 @@ function createRuntime(options) {
       forgetIfStale(error)
       return { open: false, profile, error: toolError(error).message }
     }
+  }
+
+  /** 注入模型上下文的 profile 状态摘要；没有链接过时不注入。 */
+  function profileContextText() {
+    if (!client || !workspaceHome || !sessionId) return ''
+    if (!profileStatus) {
+      return `Ipsenav Profile 状态：当前 DSH 会话已链接 profile \`${profile}\`（状态尚未刷新）。`
+    }
+    const lines = []
+    const browser = profileStatus.browser ?? {}
+    const others = (profileStatus.clients ?? []).filter((item) => item.id !== client.clientId)
+    const tabs = Array.isArray(browser.tabs) ? browser.tabs : []
+    const refreshed = profileStatus.fetchedAt ? new Date(profileStatus.fetchedAt).toISOString() : '未知'
+    lines.push(`Ipsenav Profile 状态（最近刷新 ${refreshed}；共享状态可能略滞后）：`)
+    lines.push(`- 当前 DSH 会话链接 profile \`${profile}\`；该 profile 由核心持有唯一的浏览器，多个会话可同时链接并操作它。`)
+    const browserText = browser.open
+      ? (browser.alive ? '已打开' : '已打开但连接异常')
+      : '未启动'
+    lines.push(
+      `- 浏览器：${browserText}`
+      + `${browser.url ? `；当前页面 ${browser.url}` : ''}`
+      + `${browser.title ? `（${browser.title}）` : ''}`
+      + `${tabs.length ? `；标签页 ${tabs.length} 个` : ''}`,
+    )
+    if (others.length) lines.push(`- 同一 profile 的其他链接会话：${others.map((item) => item.label).join('、')}`)
+    else lines.push('- 目前没有其他会话链接这个 profile。')
+    lines.push(`- revision ${profileStatus.revision ?? 0}。observe/state 等结果带 revision；在 act 传入 expectRevision 可拒绝观察后被其他会话改动的操作。`)
+    const changes = (profileStatus.changes ?? []).slice(-3)
+    if (changes.length) {
+      lines.push(`- 最近写入：${changes.map((item) => `r${item.revision} ${item.by?.label ?? '未知'} ${item.summary ?? item.method}`).join('；')}`)
+    }
+    lines.push('- 同一 profile 的工具调用由核心按到达顺序串行执行；其他会话写入后，旧 ref 会失效，需要重新 observe。')
+    return lines.join('\n')
   }
 
   async function state() {
@@ -609,6 +724,9 @@ function createRuntime(options) {
     }
     const params = { steps, stopOnError: args.stopOnError !== false }
     if (args.seed !== undefined) params.seed = args.seed
+    if (args.expectRevision !== undefined && args.expectRevision !== null) {
+      params.expectRevision = args.expectRevision
+    }
     return request('act', params)
   }
 
@@ -861,9 +979,9 @@ function createRuntime(options) {
       if (!loginId) {
         throw Object.assign(new Error('没有待提交的登录窗口：先 action:"begin"'), { code: 'LOGIN_MISSING' })
       }
-      // 目标 profile 若正被本插件的会话占着，导入会 PROFILE_BUSY：先关掉它。
-      if (login && sessionId && profile === login.profile) await closeSession()
       try {
+        // 共享 profile 的浏览器由核心持有：Chromium 直接把 cookie 写进运行中的实例，
+        // Firefox 由核心在提交前关闭并替换 profile；插件不再自行关闭浏览器。
         const result = await rpc.call('login.commit', { loginId, replace: args.replace === true })
         login = null
         return result
@@ -1344,7 +1462,10 @@ function createRuntime(options) {
           + '(localStorage, page globals). Batch independent steps (one round trip); a failing step stops the rest; '
           + 'executed steps are never undone. If a click result carries hint / covered / matches, observe({level:"compact"}) '
           + 'and retry by ref. Extension pages open as tabs with tab.open "chrome-extension://<id>/<page>"; '
-          + 'the toolbar popup uses ipsenav_extension {action:"popup"}. Manual: ipsenav_manual.',
+          + 'the toolbar popup uses ipsenav_extension {action:"popup"}. '
+          + 'The profile may be linked by several DSH sessions sharing one browser: calls are serialized, other sessions\' writes invalidate your refs, '
+          + 'and passing `expectRevision` (from a previous observe/state result) rejects the act if another session changed the page since. '
+          + 'Manual: ipsenav_manual.',
         parameters: {
           type: 'object',
           required: ['steps'],
@@ -1356,6 +1477,11 @@ function createRuntime(options) {
             },
             stopOnError: { type: 'boolean', description: 'Stop at the first failing step; default true.' },
             seed: { type: 'integer', description: 'Determinism seed for human-like curves.' },
+            expectRevision: {
+              type: 'integer',
+              description: 'Optional: reject this act with STALE_REVISION if the profile revision no longer equals this value '
+                + '(obtained from a previous observe/state result). Useful when other DSH sessions share the same profile.',
+            },
           },
         },
         execute: act,
@@ -1530,6 +1656,7 @@ function createRuntime(options) {
     tools: toolList,
     warmup,
     prepare: prepareWorkspace,
+    profileContext: () => profileContextText(),
     run: (name, args, exec) => {
       const action = actions[name]
       if (!action) throw Object.assign(new Error(`未知 Ipsenav 工具: ${name}`), { code: 'UNKNOWN_TOOL' })
@@ -1537,6 +1664,10 @@ function createRuntime(options) {
     },
     dispose: async () => {
       disposed = true
+      if (statusTimer) {
+        clearInterval(statusTimer)
+        statusTimer = null
+      }
       await rpc.stop()
     },
   }
@@ -1585,7 +1716,8 @@ function toolError(error) {
   const code = typeof error?.code === 'string' ? error.code : null
   let message = error?.message ?? String(error)
   if (code === 'PROFILE_BUSY' && !message.includes('ipsenav_session')) {
-    message += ' 当前 DSH 会话可调用 ipsenav_session {action:"open", profile:"<另一个名字>"} 切换到其他命名 Profile；并发的 DSH 会话不能同时占用同一个命名 Profile。'
+    message += ' 同一个命名 Profile 现在由核心的共享 profile 主机持有，多个 DSH 会话可以同时链接它；'
+      + '若仍报占用，说明浏览器由其他进程持有，可调用 ipsenav_session {action:"open", profile:"<另一个名字>"} 换一个 Profile。'
   }
   if (!code || message.startsWith(`[${code}]`)) return new Error(message)
   return new Error(`[${code}] ${message}`)
@@ -1698,7 +1830,12 @@ function createSessionHub(options) {
     await Promise.allSettled(all.map((runtime) => runtime.dispose()))
   }
 
-  return { forExec, disposeSession, dispose }
+  function profileContext(id) {
+    const runtime = runtimes.get(sessionRuntimeKey(id))
+    return runtime?.profileContext?.() ?? ''
+  }
+
+  return { forExec, disposeSession, dispose, profileContext }
 }
 
 export function apply(ctx, config) {
@@ -1727,6 +1864,23 @@ export function apply(ctx, config) {
   let closed = false
   /** 串行化多次 volatile 保存，避免旧会话还没关完就开新会话撞 PROFILE_BUSY。 */
   let rebuilding = Promise.resolve()
+  let disposeProfileContext = () => {}
+  if (typeof ctx.systemPrompt.context === 'function') {
+    try {
+      disposeProfileContext = ctx.systemPrompt.context({
+        name: 'ipsenav:profile',
+        order: 230,
+        required: true,
+        interpolate: false,
+        text: (assembly) => {
+          const activeHub = hub
+          return activeHub?.profileContext?.(assembly?.session?.id) ?? ''
+        },
+      }) ?? (() => {})
+    } catch (error) {
+      console.error(`[dsh-plugin-ipsenav-browser] 注册 profile 状态注入失败（跳过）: ${error?.message ?? error}`)
+    }
+  }
 
   const definitionsFor = (activeHub, runtimeOptions) => {
     // 工具注册表只需要一份定义；实际执行按调用所属的 DSH 会话分发到各自运行时。
@@ -1790,6 +1944,7 @@ export function apply(ctx, config) {
       closed = true
       off()
       offDisposed()
+      disposeProfileContext()
       void rebuilding.then(async () => {
         const current = hub
         const currentDisposers = disposers

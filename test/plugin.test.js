@@ -121,8 +121,12 @@ test('manual：章节可枚举、可单独读取，storage 覆盖主目录与 pr
   assert.equal(storage.id, 'storage')
   assert.match(storage.content, /IPSENAV_HOME/)
   assert.match(storage.content, /当前 DSH 会话的工作区目录/)
-  assert.match(storage.content, /每个 DSH 会话持有独立的核心进程/)
+  assert.match(storage.content, /每个 DSH 会话仍使用自己的核心进程/)
+  assert.match(storage.content, /profile 主机/)
   assert.match(storage.content, /PROFILE_BUSY/)
+  assert.match(storage.content, /revision/)
+  assert.match(storage.content, /expectRevision/)
+  assert.match(storage.content, /STALE_REVISION/)
   assert.match(storage.content, /config\.json/)
   assert.match(storage.content, /profileHome/)
   assert.match(storage.content, /IPSENAV_PROFILE_HOME/)
@@ -464,6 +468,141 @@ test('不同 DSH 会话各自使用独立核心，互不停机，会话释放只
   } finally {
     cleanup?.()
     await new Promise((resolve) => setTimeout(resolve, 500))
+    if (previous.log === undefined) delete process.env.IPSENAV_TEST_FAKE_LOG
+    else process.env.IPSENAV_TEST_FAKE_LOG = previous.log
+    await rm(root, { recursive: true, force: true, maxRetries: 5 }).catch(() => {})
+  }
+})
+
+test('共享 profile：会话身份与 expectRevision 传给核心，profile 状态注入系统提示', { skip, timeout: 30000 }, async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), 'ipsenav-plugin-shared-'))
+  const repo = path.join(root, 'fake-core')
+  const workspace = path.join(root, 'workspace')
+  const mediaDir = path.join(root, 'media')
+  const logFile = path.join(root, 'events.ndjson')
+  await mkdir(path.join(repo, 'src'), { recursive: true })
+  await mkdir(workspace, { recursive: true })
+  const fakeCore = [
+    "import { appendFileSync } from 'node:fs'",
+    "import readline from 'node:readline'",
+    'const log = process.env.IPSENAV_TEST_FAKE_LOG',
+    'const pid = process.pid',
+    "const record = (event, data) => appendFileSync(log, JSON.stringify({ event, pid, ...data }) + '\\n')",
+    'const rl = readline.createInterface({ input: process.stdin, crlfDelay: Infinity })',
+    "rl.on('line', (line) => {",
+    '  const msg = JSON.parse(line)',
+    '  const reply = (result) => process.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: msg.id, result }) + "\\n")',
+    "  if (msg.method === 'session.open') {",
+    "    record('open', { clientId: msg.params.clientId ?? null, clientLabel: msg.params.clientLabel ?? null, profile: msg.params.profile ?? null })",
+    "    return reply({ sessionId: 'fake-' + pid, profile: { name: 'work', persistent: true }, revision: 0 })",
+    '  }',
+    "  if (msg.method === 'profile.status') {",
+    "    return reply({",
+    "      profile: 'work',",
+    "      browser: { open: true, alive: true, url: 'https://example.test/page', title: 'Example', tabs: [{ url: 'https://example.test/page', title: 'Example', active: true }] },",
+    '      revision: 7,',
+    "      clients: [{ id: 'dsh-other', label: 'session-other' }],",
+    "      changes: [{ revision: 7, by: { label: 'session-other' }, method: 'act', summary: 'act(click)' }],",
+    '    })',
+    '  }',
+    "  if (msg.method === 'act') {",
+    "    record('act', { sessionId: msg.params.sessionId ?? null, expectRevision: msg.params.expectRevision ?? null, stopOnError: msg.params.stopOnError ?? null })",
+    '    return reply({ ok: true, executed: 1, steps: [{ index: 0, op: "click", ok: true }] })',
+    '  }',
+    "  if (msg.method === 'state') return reply({ alive: true, url: 'https://example.test/page', tabs: [{ active: true, url: 'https://example.test/page', title: 'Example' }] })",
+    "  if (msg.method === 'shutdown') { reply({ closed: true }); rl.close(); setTimeout(() => process.exit(0), 10); return }",
+    '  reply({ ok: true })',
+    '})',
+  ].join('\n')
+  await writeFile(path.join(repo, 'src', 'cli.js'), fakeCore, 'utf8')
+
+  const previous = { log: process.env.IPSENAV_TEST_FAKE_LOG }
+  process.env.IPSENAV_TEST_FAKE_LOG = logFile
+  const tools = new Map()
+  let promptContext = null
+  let cleanup = null
+  const ctx = {
+    inject(names, callback) {
+      if (names.includes('skills')) callback({ skills: { register() {} } })
+    },
+    effect(callback) {
+      cleanup = callback()
+    },
+    on() {
+      return () => {}
+    },
+    systemPrompt: {
+      section() {
+        return () => {}
+      },
+      context(definition) {
+        promptContext = definition
+        return () => {}
+      },
+    },
+    tools: {
+      register(definition) {
+        tools.set(definition.name, definition)
+        return () => tools.delete(definition.name)
+      },
+    },
+  }
+  const values = { repo, profile: 'work', mediaDir, actTimeoutSeconds: 30, openOnStart: false }
+  const config = Object.fromEntries(FIELDS.map((key) => [key, { get: () => values[key] }]))
+  const execFor = (sessionId) => ({ agent: { session: { id: sessionId, header: { cwd: workspace } } } })
+  const readEvents = async () => {
+    try {
+      const text = (await readFile(logFile, 'utf8')).trim()
+      return text ? text.split(/\r?\n/).map((line) => JSON.parse(line)) : []
+    } catch (error) {
+      if (error?.code === 'ENOENT') return []
+      throw error
+    }
+  }
+  const waitFor = async (predicate, label) => {
+    for (let i = 0; i < 200; i += 1) {
+      if (await predicate()) return
+      await new Promise((resolve) => setTimeout(resolve, 20))
+    }
+    throw new Error(`等待超时：${label}`)
+  }
+  plugin.apply(ctx, config)
+  try {
+    assert.equal(promptContext?.name, 'ipsenav:profile')
+    assert.equal(promptContext.required, true)
+    assert.equal(promptContext.interpolate, false)
+    assert.equal(promptContext.text({ session: { id: 'session-a' } }), '', '尚未链接时不注入')
+
+    await tools.get('ipsenav_state').execute({}, execFor('session-a'))
+    await waitFor(
+      () => /session-other/.test(promptContext.text({ session: { id: 'session-a' } })),
+      'profile 状态注入',
+    )
+    const injected = promptContext.text({ session: { id: 'session-a' } })
+    assert.match(injected, /profile `work`/)
+    assert.match(injected, /session-other/)
+    assert.match(injected, /revision 7/)
+    assert.match(injected, /expectRevision/)
+    assert.equal(promptContext.text({ session: { id: 'session-b' } }), '', '另一个未链接会话不应看到该状态')
+
+    await tools.get('ipsenav_state').execute({}, execFor('session-b'))
+    const beforeAct = await tools.get('ipsenav_act').execute(
+      { steps: [{ op: 'click', selector: '#x' }], expectRevision: 5 },
+      execFor('session-a'),
+    )
+    assert.equal(beforeAct.ok, true)
+    const events = await readEvents()
+    const opens = events.filter((event) => event.event === 'open')
+    assert.equal(opens.length, 2)
+    assert.notEqual(opens[0].clientId, opens[1].clientId, '不同 DSH 会话是不同的客户端')
+    assert.match(opens[0].clientId, /^dsh-[0-9a-f]{10}$/)
+    assert.match(opens[0].clientLabel, /^session-[0-9a-f]{6}$/)
+    const act = events.find((event) => event.event === 'act')
+    assert.equal(act.expectRevision, 5, 'expectRevision 必须原样传给核心')
+    assert.equal(act.stopOnError, true)
+  } finally {
+    cleanup?.()
+    await new Promise((resolve) => setTimeout(resolve, 400))
     if (previous.log === undefined) delete process.env.IPSENAV_TEST_FAKE_LOG
     else process.env.IPSENAV_TEST_FAKE_LOG = previous.log
     await rm(root, { recursive: true, force: true, maxRetries: 5 }).catch(() => {})
