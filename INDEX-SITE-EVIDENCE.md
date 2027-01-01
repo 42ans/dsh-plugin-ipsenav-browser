@@ -4,7 +4,7 @@
 >
 > 项目状态更新：2026-12-20 已发布 `ipsenav-browser-core@0.24.0` 与 `dsh-plugin-ipsenav-browser@0.13.0` 到 npm。下文页面字段仍是 2026-12-18 的核查快照；项目版本、工具数量与依赖范围已按实际发布的 0.13.0 更新。外部页面是否随后刷新不在本次快照内。
 >
-> 2026-12-29：插件 `main` 开始准备待发布的 `0.14.0`，适配 DSH `0.4.0-rc.1`；尚未发布。本文件仍记录已公开发布的 0.13.0，没有把待发布版本当作公开事实。
+> 2027-01-01：核心 `0.24.1` 与插件 `0.14.0` 已发布。插件 `0.14.0` 适配 DSH `^0.4.0-rc.1` 并依赖核心 `^0.24.1`；下文页面字段仍是 2026-12-18 的核查快照，项目版本以本段与 npm registry 为准。
 >
 > 本文件只记录可复核的事实错误，不推断索引站的主观动机。核心与插件的对象、版本和仓库边界，以两个仓库的清单与源码为准。
 
@@ -16,11 +16,12 @@
 |---|---|---|
 | 仓库 | `42ans/Ipsenav-browser` | `42ans/dsh-plugin-ipsenav-browser` |
 | npm 包 | `ipsenav-browser-core` | `dsh-plugin-ipsenav-browser` |
-| 当前 npm 最新版（2026-12-20） | `0.24.0` | `0.13.0` |
+| 当前 npm 最新版（2027-01-01） | `0.24.1` | `0.14.0` |
+| 当时 npm 最新版（2026-12-20 快照） | `0.24.0` | `0.13.0` |
 | 本轮发布版本（已发布） | `0.24.0` | `0.13.0` |
 | 入口 | `ipsenav` CLI 与 stdio JSON-RPC | DSH Host 插件、14 个 `ipsenav_*` 工具与一份 skill |
 | `dsh` 字段 | 无；核心按设计不是 DSH 插件包 | `dsh.bundle.patch` 为 `./cordis.patch.yml` |
-| `engines.dsh` | 不适用 | `0.13.0` 为 `^0.3.0-rc.3`；`0.12.0` 为 `>=0.2.2-rc.5 <0.3.0` |
+| `engines.dsh` | 不适用 | `0.14.0` 为 `^0.4.0-rc.1`；`0.13.0` 为 `^0.3.0-rc.3`；`0.12.0` 为 `>=0.2.2-rc.5 <0.3.0` |
 
 可复核的清单与源码：
 
@@ -28,6 +29,7 @@
 - 已发布 `0.13.0` 的插件 [`package.json`](https://github.com/42ans/dsh-plugin-ipsenav-browser/blob/dsh-plugin-ipsenav-browser@0.13.0/package.json) 的 `name` 是 `dsh-plugin-ipsenav-browser`，版本 `0.13.0`，`dsh.bundle.patch` 为 `./cordis.patch.yml`。
 - 插件 [`index.js`](index.js) 的 `toolList` 注册 `ipsenav_manual`、`ipsenav_webfetch`、`ipsenav_search`、`ipsenav_script`、`ipsenav_state`、`ipsenav_devtools`、`ipsenav_observe`、`ipsenav_screenshot`、`ipsenav_record`、`ipsenav_act`、`ipsenav_extract`、`ipsenav_session`、`ipsenav_extension`、`ipsenav_login`，共 14 个。核查时的未发布中间状态还没有 `ipsenav_manual`，已发布的 `0.12.0` 为 13 个。
 - 已发布的插件 `0.13.0` 声明依赖 `ipsenav-browser-core: ^0.24.0`；2026-12-18 核查时本地源码仍依赖 `^0.23.0`，当时已发布的 `0.12.0` 也依赖 `^0.23.0`。核心是插件依赖的浏览器引擎，插件是另一个仓库发布的 DSH 适配层。
+- 2027-01-01 已发布的插件 `0.14.0` 声明 `engines.dsh: ^0.4.0-rc.1`，依赖 `ipsenav-browser-core: ^0.24.1`；核心 `0.24.1` 与插件的清单、tag 与 Release 以两个仓库为准。
 
 2026-12-18 的 npm 查询结果，用作外部页面核查时的对照：
 

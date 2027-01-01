@@ -6,7 +6,7 @@
 
 插件不含 CDP、输入、截图或 profile 实现，依赖独立仓库发布的 [`ipsenav-browser-core`](https://github.com/42ans/Ipsenav-browser)。核心也可以脱离插件，直接通过 CLI 或 stdio JSON-RPC 使用。
 
-> npm 最新版为 `0.13.0`，已于 2026-12-20 发布。当前源码为待发布的 `0.14.0`，适配 DSH `0.4.0-rc.1`，并包含多个 DSH 会话共享同一 profile 浏览器、链接状态注入与运行时隔离；下文的 `0.13.0` 安装与更新命令对应当前公开发布。
+当前版本 `0.14.0` 已于 2027-01-01 发布到 npm；要求 DSH `^0.4.0-rc.1`，并包含多个 DSH 会话共享同一 profile 浏览器、链接状态注入与运行时隔离。较早的 `0.13.0` 已于 2026-12-20 发布，要求 DSH `^0.3.0-rc.3`。
 
 ## 为什么选择 Ipsenav 浏览器
 
@@ -29,26 +29,22 @@ npm ci
 dsh plugin --profile <profile> add .
 ```
 
-- 当前待发布源码 `0.14.0` 要求 Node 22+，`engines.dsh` 为 `^0.4.0-rc.1`，范围覆盖 DSH `0.4.0-rc.1` 与 `0.4.x`、不含 `0.3.x` 和 `0.5`；版本不符时 DSH 会拒绝安装或激活。npm 当前公开版 `0.13.0` 要求 DSH `^0.3.0-rc.3`。
+- 当前版本 `0.14.0` 要求 Node 22+，`engines.dsh` 为 `^0.4.0-rc.1`，范围覆盖 DSH `0.4.0-rc.1` 与 `0.4.x`、不含 `0.3.x` 和 `0.5`；版本不符时 DSH 会拒绝安装或激活。已发布的 `0.13.0` 要求 DSH `^0.3.0-rc.3`。
 - 从 npm 安装会解析 `dependencies`，一并安装 `ipsenav-browser-core`。目录安装是 `link:`，不会代装依赖，因此源码安装需要先运行 `npm ci`。
 - 安装插件不会下载浏览器运行时。固定版本 Chromium 由所用核心目录里的 `node src/cli.js up` 下载，约 210 MB。固定版本 Firefox 与 geckodriver 只在 Linux x64 由 `node src/cli.js up --firefox` 下载并解包；Windows 与其他平台暂时禁用 Firefox，选择 Firefox 模式或执行 `up --firefox` 会直接报错，不查找、不下载、不解包也不启动 Firefox。没有固定版本时可回退到系统 Chrome，Windows 上也可用 Edge。离线安装命令为 `node src/cli.js up --from <zip>`，登记系统浏览器用 `node src/cli.js up --system`。
 - 核心支持 Windows 10/11 与 Linux x64；其中 Firefox 后端与 `up --firefox` 当前只允许在 Linux x64 使用。Linux 需要 Chromium 的系统运行库、字体和用于隔离显示的 Xvfb；安装条件见核心包的 README，核心的 `doctor` 会检查缺少的运行库。Linux 的 OCR 通过 `IPSENAV_OCR_CMD` 接入，凭据库使用系统 Secret Service。
 
 ### 升级
 
-DSH profile 在 `package.json` 中记录插件的精确版本，普通依赖更新不会自动换到新版本。`0.13.0` 已发布；已安装的 profile 使用 `add` 指定新版本，再按 DSH 的提示重载插件或重启 DSH。DSH 使用的 pnpm 带有供应链发布年龄策略，刚发布的新版本用 `@latest` 可能仍保留锁定的旧版本；需要立即更新时直接指定版本：
-
-```sh
-dsh plugin --profile <profile> add dsh-plugin-ipsenav-browser@0.13.0
-```
-
-插件 0.13.0 要求 DSH `^0.3.0-rc.3`。仍在使用 DSH 0.2.x 的 profile 需要把 DSH 升级到 0.3.x 后再安装本版本。安装 `0.13.0` 会一并取得 `ipsenav-browser-core@^0.24.0`，不需要单独更新核心；独立使用核心包时用 `npm install -g ipsenav-browser-core@latest` 更新。插件设置字段名保持不变，已有设置继续生效。
-
-当前待发布源码 `0.14.0` 要求 DSH `^0.4.0-rc.1` 与 Node 22+；仍在使用 DSH 0.3.x 的 profile 需要先升级 DSH。升级 DSH 后已安装的插件 `0.13.0` 会因 `engines.dsh` 不再匹配而停止加载，随后安装 `0.14.0` 即可恢复；设置、状态目录与命名 Profile 位置不变，不需要迁移。当前清单仍依赖 `ipsenav-browser-core@^0.24.0`，核心 `0.24.0` 下插件按旧的每 DSH 会话独立浏览器运行；正式发布前会把依赖范围与锁文件对齐到已发布的 `0.24.1`，使从 `0.13.0` 更新插件的用户一并取得共享 profile 主机。核心 `0.24.1` 尚未发布，发布顺序仍是核心先行。`0.14.0` 发布后使用精确版本更新：
+DSH profile 在 `package.json` 中记录插件的精确版本，普通依赖更新不会自动换到新版本。当前 `0.14.0` 已发布；已安装的 profile 使用 `add` 指定新版本，再按 DSH 的提示重载插件或重启 DSH。DSH 使用的 pnpm 带有供应链发布年龄策略，刚发布的新版本用 `@latest` 可能仍保留锁定的旧版本；需要立即更新时直接指定版本：
 
 ```sh
 dsh plugin --profile <profile> add dsh-plugin-ipsenav-browser@0.14.0
 ```
+
+`0.14.0` 要求 DSH `^0.4.0-rc.1` 与 Node 22+，并依赖核心 `ipsenav-browser-core@^0.24.1`。安装或更新插件会一并取得核心 `0.24.1`，不需要单独更新核心；共享 profile 浏览器与状态注入需要核心 `0.24.1` 或更高版本。仍在使用 DSH 0.3.x 的 profile 需要先把 DSH 升级到 0.4.x；升级 DSH 后已安装的插件 `0.13.0` 会因 `engines.dsh` 不再匹配而停止加载，随后安装 `0.14.0` 即可恢复。设置字段名、状态目录与 Profile 位置保持不变，已有设置继续生效，不需要迁移。
+
+仍在使用 DSH 0.3.x、暂时无法升级 DSH 的 profile 可以继续使用已发布的插件 `0.13.0`（依赖核心 `^0.24.0`，按每 DSH 会话独立浏览器运行）；更新到 `0.14.0` 需要先升级 DSH。独立使用核心包时用 `npm install -g ipsenav-browser-core@latest` 更新。
 
 0.12.0 与 0.13.0 的状态位置不同，升级不会自动迁移命名 Profile：
 
@@ -89,11 +85,11 @@ Ipsenav 的核心包是 `ipsenav-browser-core`，DSH 插件是另一个仓库的
 
 以下条目引用 2026-12-18 的页面快照；当前发布状态以本 README 顶部与 npm registry 为准。
 
-- **dsh.so** 把 `ipsenav-browser-core@0.23.0` 写成「插件版本」，安装入口指向核心仓库的 `v0.22.1` tag，再以未声明 `dsh.bundle` 为由称「装上也用不了插件功能」。页面还据核心根清单称「作者未声明 dsh 版本要求」，并把针对核心包的「静态扫描 低」「动态审计无结论」当作插件的整体评级。页面快照之后，插件仓库根目录与 npm 最新版均已发布 `0.13.0`；`0.12.0` 与 `0.13.0` 都声明 `dsh.bundle` 与 `engines.dsh`，核心包的扫描结果不能代表插件。
+- **dsh.so** 把 `ipsenav-browser-core@0.23.0` 写成「插件版本」，安装入口指向核心仓库的 `v0.22.1` tag，再以未声明 `dsh.bundle` 为由称「装上也用不了插件功能」。页面还据核心根清单称「作者未声明 dsh 版本要求」，并把针对核心包的「静态扫描 低」「动态审计无结论」当作插件的整体评级。页面快照之后，插件仓库根目录与 npm 最新版已发布 `0.14.0`；`0.12.0`、`0.13.0` 与 `0.14.0` 都声明 `dsh.bundle` 与 `engines.dsh`，核心包的扫描结果不能代表插件。
 - **dshfind** 只看了核心仓库根目录的 `package.json`，没有检查真正的插件包，就宣告「这不是可安装的插件包」。
 - **dshplugin.online** 在 Tools 插件页展示 `ipsenav-browser-core` 的包名、版本和安装命令，README 也抓自核心仓库，工具数停在 10。当前插件注册 14 个工具。
 - **dshku** 停在 0.10.1，把关闭时等待子进程退出的定时器称为「时序规避」，把启动自身核心后端的子进程称为「子进程调用」，页面同时给出风险分 15。顶部写「启动通过」，结论区又保留「运行时异常」「非零退出」的提示。这些标签和分数是对正常实现的误读，不构成安全缺陷的证据。
-- **dshhub**、**findharness** 与 **awesome-dsh-plugin** 仍在展示旧版本、旧插件路径、旧 DSH 版本范围或九个工具的描述。npm 已发布的插件为 0.13.0，声明 DSH `^0.3.0-rc.3`；当前待发布源码为 0.14.0，声明 DSH `^0.4.0-rc.1`。两版都在独立仓库根目录注册 14 个工具。
+- **dshhub**、**findharness** 与 **awesome-dsh-plugin** 仍在展示旧版本、旧插件路径、旧 DSH 版本范围或九个工具的描述。npm 已发布的当前插件为 0.14.0，声明 DSH `^0.4.0-rc.1` 并依赖核心 `^0.24.1`；较早的 0.13.0 声明 DSH `^0.3.0-rc.3`。各版本都在独立仓库根目录注册 14 个工具。
 
 这些条目没有如实反映 Ipsenav 的当前状态，也不足以用作安装或安全判断的依据。页面原文、字段、核对方法与源码位置见 [索引站失实条目的证据与错误](https://github.com/42ans/dsh-plugin-ipsenav-browser/blob/main/INDEX-SITE-EVIDENCE.md)。
 
